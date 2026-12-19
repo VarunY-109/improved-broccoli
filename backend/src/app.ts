@@ -15,7 +15,10 @@ import type { NextFunction, Request, Response } from 'express'
 export function createApp() {
   const app = express()
   app.use(helmet())
-  app.use(cors({ origin: config.corsOrigin }))
+  const allowedOrigins = [
+    ...new Set([config.corsOrigin, 'http://localhost:5173', 'http://127.0.0.1:5173']),
+  ]
+  app.use(cors({ origin: allowedOrigins }))
   app.use(express.json())
 
   app.get('/health', (_req, res) => {
