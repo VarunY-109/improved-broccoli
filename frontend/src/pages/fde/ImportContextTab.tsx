@@ -1,0 +1,1320 @@
+import ArticleIcon from '@mui/icons-material/Article'
+import AssignmentIcon from '@mui/icons-material/Assignment'
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
+import ChevronRightIcon from '@mui/icons-material/ChevronRight'
+import DescriptionIcon from '@mui/icons-material/Description'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import OpenInNewIcon from '@mui/icons-material/OpenInNew'
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf'
+import RefreshIcon from '@mui/icons-material/Refresh'
+import SlideshowIcon from '@mui/icons-material/Slideshow'
+import TableChartIcon from '@mui/icons-material/TableChart'
+import {
+  Alert,
+  Avatar,
+  Box,
+  Button,
+  CircularProgress,
+  Collapse,
+  IconButton,
+  Stack,
+  Typography,
+} from '@mui/material'
+import { useCallback, useEffect, useState } from 'react'
+import { EmptyState, MonoLabel, Panel, Stamp } from '../../components/ui'
+import {
+  fetchAdoHierarchy,
+  fetchMeetingInsights,
+  fetchStoryDesign,
+  fetchTeamsMeetings,
+  generateQuestionnaireFromMeeting,
+  generateQuestionnaireFromStory,
+} from '../../lib/api'
+import { colors, fonts } from '../../theme'
+import type {
+  AdoTreeNode,
+  GeneratedQuestionnaireDraft,
+  MeetingInsights,
+  StoryDesign,
+  TeamsMeeting,
+} from '../../types'
+import type { AttachedMeeting, AttachedStory } from './types'
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+function getInitials(name: string): string {
+  return name
+    .split(' ')
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase()
+}
+
+function fileIcon(fileName: string) {
+  const lower = fileName.toLowerCase()
+  if (lower.endsWith('.pdf')) return <PictureAsPdfIcon sx={{ fontSize: 20, color: 'error.main' }} />
+  if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm') || lower.endsWith('.csv'))
+    return <TableChartIcon sx={{ fontSize: 20, color: 'success.main' }} />
+  if (lower.endsWith('.pptx') || lower.endsWith('.ppt'))
+    return <SlideshowIcon sx={{ fontSize: 20, color: 'warning.main' }} />
+  if (lower.endsWith('.md') || lower.endsWith('.txt'))
+    return <ArticleIcon sx={{ fontSize: 20, color: 'secondary.main' }} />
+  return <DescriptionIcon sx={{ fontSize: 20, color: 'text.secondary' }} />
+}
+
+function meetingDateParts(value: string): { day: string; month: string; time: string } {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return { day: '—', month: '', time: value }
+  return {
+    day: String(date.getDate()).padStart(2, '0'),
+    month: date.toLocaleString(undefined, { month: 'short' }).toUpperCase(),
+    time: date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
+  }
+}
+
+function SourceTab({
+  active,
+  label,
+  meta,
+  onClick,
+}: {
+  active: boolean
+  label: string
+  meta: string
+  onClick: () => void
+}) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      sx={{
+        all: 'unset',
+        cursor: 'pointer',
+        px: { xs: 1.75, md: 2.5 },
+        py: 1.5,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 0.2,
+        borderBottom: '2px solid',
+        borderColor: active ? colors.spruce : 'transparent',
+        bgcolor: active ? colors.spruceSoft : 'transparent',
+        color: active ? colors.spruceDeep : 'text.primary',
+        transition: 'background-color 120ms ease, border-color 120ms ease',
+        '&:hover': { bgcolor: active ? colors.spruceSoft : colors.surfaceTint },
+        '&:focus-visible': {
+          outline: '2px solid',
+          outlineColor: colors.spruceBright,
+          outlineOffset: -2,
+        },
+      }}
+    >
+      <Typography sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.35 }}>{label}</Typography>
+      <Typography
+        sx={{
+          fontSize: 10.5,
+          lineHeight: 1.4,
+          color: active ? colors.spruceDark : 'text.secondary',
+        }}
+      >
+        {meta}
+      </Typography>
+    </Box>
+  )
+}
+
+export function ImportContextTab({
+  attachedStory,
+  attachedMeeting,
+  onStoryDraft,
+  onMeetingDraft,
+}: {
+  attachedStory: AttachedStory | null
+  attachedMeeting: AttachedMeeting | null
+  onStoryDraft: (result: {
+    draft: GeneratedQuestionnaireDraft
+    story: AttachedStory
+    model: string
+    attachmentsUsed: string[]
+  }) => void
+  onMeetingDraft: (result: {
+    draft: GeneratedQuestionnaireDraft
+    meeting: AttachedMeeting
+    model: string
+    notesUsed: number
+  }) => void
+}) {
+  const [sourceTab, setSourceTab] = useState<'ado' | 'teams'>('ado')
+  const [teamsSource, setTeamsSource] = useState<'demo' | 'graph'>('demo')
+  const [meetings, setMeetings] = useState<TeamsMeeting[]>([])
+  const [selectedMeetingId, setSelectedMeetingId] = useState('')
+  const [meetingInsights, setMeetingInsights] = useState<MeetingInsights | null>(null)
+  const [isLoadingMeetings, setIsLoadingMeetings] = useState(true)
+  const [isLoadingInsights, setIsLoadingInsights] = useState(false)
+  const [teamsError, setTeamsError] = useState('')
+  const [isGeneratingFromMeeting, setIsGeneratingFromMeeting] = useState(false)
+  const [adoSource, setAdoSource] = useState<'demo' | 'ado'>('demo')
+  const [epics, setEpics] = useState<AdoTreeNode[]>([])
+  const [expandedIds, setExpandedIds] = useState<string[]>([])
+  const [selectedStoryId, setSelectedStoryId] = useState('')
+  const [storyDesign, setStoryDesign] = useState<StoryDesign | null>(null)
+  const [isLoadingAdo, setIsLoadingAdo] = useState(true)
+  const [isLoadingDesign, setIsLoadingDesign] = useState(false)
+  const [adoError, setAdoError] = useState('')
+  const [isGeneratingFromStory, setIsGeneratingFromStory] = useState(false)
+
+  const loadAdoHierarchy = useCallback(async () => {
+    setIsLoadingAdo(true)
+    setAdoError('')
+    try {
+      const hierarchy = await fetchAdoHierarchy()
+      setAdoSource(hierarchy.source)
+      setEpics(hierarchy.epics)
+      setExpandedIds(hierarchy.epics.map((epic) => epic.id))
+    } catch (hierarchyError) {
+      setAdoError(
+        hierarchyError instanceof Error ? hierarchyError.message : 'Could not load ADO hierarchy',
+      )
+    } finally {
+      setIsLoadingAdo(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadAdoHierarchy()
+  }, [loadAdoHierarchy])
+
+  const loadTeamsMeetings = useCallback(async () => {
+    setIsLoadingMeetings(true)
+    setTeamsError('')
+    try {
+      const result = await fetchTeamsMeetings()
+      setTeamsSource(result.source)
+      setMeetings(result.meetings)
+    } catch (meetingsError) {
+      setTeamsError(
+        meetingsError instanceof Error ? meetingsError.message : 'Could not load Teams meetings',
+      )
+    } finally {
+      setIsLoadingMeetings(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadTeamsMeetings()
+  }, [loadTeamsMeetings])
+
+  async function selectMeeting(id: string) {
+    setSelectedMeetingId(id)
+    setMeetingInsights(null)
+    setTeamsError('')
+    setIsLoadingInsights(true)
+    try {
+      setMeetingInsights(await fetchMeetingInsights(id))
+    } catch (insightsError) {
+      setTeamsError(
+        insightsError instanceof Error
+          ? insightsError.message
+          : 'Could not fetch the facilitator summary',
+      )
+    } finally {
+      setIsLoadingInsights(false)
+    }
+  }
+
+  async function selectStory(id: string) {
+    setSelectedStoryId(id)
+    setAdoError('')
+    setIsLoadingDesign(true)
+    try {
+      setStoryDesign(await fetchStoryDesign(id))
+    } catch (designError) {
+      setStoryDesign(null)
+      setAdoError(
+        designError instanceof Error ? designError.message : 'Could not fetch story design',
+      )
+    } finally {
+      setIsLoadingDesign(false)
+    }
+  }
+
+  async function handleGenerateFromStory() {
+    if (!selectedStoryId) return
+    setAdoError('')
+    setIsGeneratingFromStory(true)
+    try {
+      const result = await generateQuestionnaireFromStory(selectedStoryId)
+      onStoryDraft(result)
+    } catch (storyGenerateError) {
+      setAdoError(
+        storyGenerateError instanceof Error
+          ? storyGenerateError.message
+          : 'Could not generate from story',
+      )
+    } finally {
+      setIsGeneratingFromStory(false)
+    }
+  }
+
+  async function handleGenerateFromMeeting() {
+    if (!selectedMeeting) return
+    setTeamsError('')
+    setIsGeneratingFromMeeting(true)
+    try {
+      const result = await generateQuestionnaireFromMeeting(selectedMeeting.id)
+      onMeetingDraft(result)
+    } catch (meetingGenerateError) {
+      setTeamsError(
+        meetingGenerateError instanceof Error
+          ? meetingGenerateError.message
+          : 'Could not generate from meeting summary',
+      )
+    } finally {
+      setIsGeneratingFromMeeting(false)
+    }
+  }
+
+  function toggleExpanded(id: string) {
+    setExpandedIds((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    )
+  }
+
+  function workItemIcon(type: AdoTreeNode['workItemType']) {
+    if (type === 'Epic') {
+      return (
+        <Box
+          component="span"
+          sx={{
+            width: 20,
+            height: 20,
+            display: 'grid',
+            placeItems: 'center',
+            borderRadius: '4px',
+            bgcolor: colors.spruceSoft,
+            color: colors.spruceDark,
+            fontFamily: fonts.mono,
+            fontSize: 9,
+            fontWeight: 500,
+          }}
+        >
+          E
+        </Box>
+      )
+    }
+    if (type === 'Feature') {
+      return (
+        <Box
+          component="span"
+          sx={{
+            width: 20,
+            height: 20,
+            display: 'grid',
+            placeItems: 'center',
+            borderRadius: '4px',
+            border: '1px solid',
+            borderColor: colors.borderSoft,
+            color: colors.spruce,
+            fontFamily: fonts.mono,
+            fontSize: 9,
+            fontWeight: 500,
+          }}
+        >
+          F
+        </Box>
+      )
+    }
+    return <DescriptionIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
+  }
+
+  function renderTreeNode(node: AdoTreeNode, depth: number) {
+    const expanded = expandedIds.includes(node.id)
+    const isStory = node.workItemType === 'User Story'
+    const isSelected = isStory && selectedStoryId === node.id
+    return (
+      <Box key={node.id}>
+        <Box
+          component="button"
+          type="button"
+          aria-expanded={node.children.length > 0 ? expanded : undefined}
+          onClick={() => (isStory ? void selectStory(node.id) : toggleExpanded(node.id))}
+          sx={{
+            all: 'unset',
+            boxSizing: 'border-box',
+            cursor: 'pointer',
+            width: '100%',
+            display: 'grid',
+            gridTemplateColumns: '16px 20px 1fr auto',
+            gap: 1,
+            alignItems: 'center',
+            pl: 1 + depth * 1.5,
+            pr: 1,
+            py: 0.85,
+            borderRadius: '4px',
+            bgcolor: isSelected ? colors.spruceSoft : 'transparent',
+            color: isSelected ? colors.spruceDeep : 'text.primary',
+            boxShadow: isSelected ? 'inset 2px 0 0 ' + colors.spruce : 'none',
+            transition: 'background-color 120ms ease',
+            '&:hover': { bgcolor: isSelected ? colors.spruceSoft : colors.surfaceTint },
+            '&:focus-visible': {
+              outline: '2px solid',
+              outlineColor: colors.spruceBright,
+              outlineOffset: -2,
+            },
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', color: 'text.secondary' }}>
+            {node.children.length > 0 ? (
+              expanded ? (
+                <ExpandMoreIcon sx={{ fontSize: 16 }} />
+              ) : (
+                <ChevronRightIcon sx={{ fontSize: 16 }} />
+              )
+            ) : null}
+          </Box>
+          {workItemIcon(node.workItemType)}
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              sx={{
+                fontSize: 12.5,
+                fontWeight: isStory ? 500 : 600,
+                lineHeight: 1.35,
+                color: 'inherit',
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+              }}
+            >
+              {node.title}
+            </Typography>
+            <Typography
+              sx={{
+                mt: 0.2,
+                fontSize: 10.5,
+                lineHeight: 1.4,
+                color: isSelected ? colors.spruceDark : 'text.secondary',
+              }}
+            >
+              {node.workItemType} · #{node.id} · {node.state}
+            </Typography>
+          </Box>
+          {isStory && attachedStory?.id === node.id ? (
+            <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'success.main' }} />
+          ) : null}
+        </Box>
+        <Collapse in={expanded} timeout="auto" unmountOnExit>
+          <Box>{node.children.map((child) => renderTreeNode(child, depth + 1))}</Box>
+        </Collapse>
+      </Box>
+    )
+  }
+
+  const selectedMeeting = meetings.find((meeting) => meeting.id === selectedMeetingId) ?? null
+
+  function refreshActiveSource() {
+    if (sourceTab === 'ado') void loadAdoHierarchy()
+    else void loadTeamsMeetings()
+  }
+
+  return (
+    <Box>
+      <Typography sx={{ fontSize: 13, lineHeight: 1.6, color: 'text.secondary', mb: 2 }}>
+        Pick a user story or meeting, then generate a draft questionnaire from its details. The
+        draft opens in Create for review. Nothing is published automatically.
+      </Typography>
+
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{ mb: 2, flexWrap: 'wrap', gap: 1, alignItems: 'center' }}
+      >
+        {attachedStory ? (
+          <Stamp label={'Story #' + attachedStory.id + ' attached'} color="success.main" solid />
+        ) : null}
+        {attachedMeeting ? (
+          <Stamp label="Teams meeting attached" color="success.main" solid />
+        ) : null}
+      </Stack>
+
+      <Panel ticks>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'stretch',
+            justifyContent: 'space-between',
+            borderBottom: '1px solid',
+            borderColor: 'divider',
+            flexWrap: 'wrap',
+          }}
+        >
+          <Stack direction="row" sx={{ alignItems: 'stretch' }}>
+            <SourceTab
+              active={sourceTab === 'ado'}
+              label="Azure DevOps"
+              meta={'User stories · ' + (adoSource === 'demo' ? 'demo data' : 'live')}
+              onClick={() => setSourceTab('ado')}
+            />
+            <SourceTab
+              active={sourceTab === 'teams'}
+              label="Microsoft Teams"
+              meta={'Meetings · ' + (teamsSource === 'demo' ? 'demo data' : 'live')}
+              onClick={() => setSourceTab('teams')}
+            />
+          </Stack>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', px: 2, py: 1 }}>
+            <Box
+              sx={{
+                width: 6,
+                height: 6,
+                borderRadius: '50%',
+                bgcolor:
+                  (sourceTab === 'ado' ? adoSource : teamsSource) === 'demo'
+                    ? 'warning.main'
+                    : 'success.main',
+              }}
+            />
+            <MonoLabel sx={{ fontSize: 9 }}>
+              {(sourceTab === 'ado' ? adoSource : teamsSource) === 'demo'
+                ? 'Synthetic demo'
+                : 'Connected'}
+            </MonoLabel>
+            <IconButton
+              aria-label="Refresh active source"
+              size="small"
+              onClick={refreshActiveSource}
+            >
+              <RefreshIcon sx={{ fontSize: 18 }} />
+            </IconButton>
+          </Stack>
+        </Box>
+
+        {sourceTab === 'ado' ? (
+          <Box>
+            {adoError ? (
+              <Alert severity="error" sx={{ m: 2 }}>
+                {adoError}
+              </Alert>
+            ) : null}
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', lg: '0.82fr 1.18fr' },
+                alignItems: 'stretch',
+              }}
+            >
+              <Box
+                sx={{
+                  borderRight: { lg: '1px solid' },
+                  borderBottom: { xs: '1px solid', lg: 'none' },
+                  borderColor: 'divider',
+                  p: 2,
+                }}
+              >
+                <Stack
+                  direction="row"
+                  sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 2, mb: 1.25 }}
+                >
+                  <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+                    Work item hierarchy
+                  </Typography>
+                  <MonoLabel sx={{ fontSize: 9 }}>
+                    {isLoadingAdo ? '…' : epics.length + ' epics'}
+                  </MonoLabel>
+                </Stack>
+                {isLoadingAdo ? (
+                  <Box sx={{ py: 2 }}>
+                    <MonoLabel>Loading hierarchy…</MonoLabel>
+                  </Box>
+                ) : epics.length === 0 ? (
+                  <Typography sx={{ py: 2, fontSize: 12.5, color: 'text.secondary' }}>
+                    No epics found yet.
+                  </Typography>
+                ) : (
+                  <Box sx={{ display: 'grid', gap: 0.25 }}>
+                    {epics.map((epic) => renderTreeNode(epic, 0))}
+                  </Box>
+                )}
+                <Typography
+                  sx={{
+                    mt: 2,
+                    pt: 1.5,
+                    borderTop: '1px solid',
+                    borderColor: 'divider',
+                    fontSize: 11.5,
+                    lineHeight: 1.65,
+                    color: 'text.secondary',
+                  }}
+                >
+                  Epic → Feature → User story. Select a story to see its details.
+                </Typography>
+              </Box>
+
+              <Box sx={{ p: { xs: 2, md: 2.75 }, minWidth: 0 }}>
+                {isLoadingDesign ? (
+                  <Box sx={{ py: 3 }}>
+                    <MonoLabel>Loading story details…</MonoLabel>
+                  </Box>
+                ) : !storyDesign ? (
+                  <EmptyState
+                    code="No story selected"
+                    title="Select a story to see its details."
+                    traceSeed={2}
+                  >
+                    Its description, acceptance criteria, comments, and attachment text appear here.
+                    You can then generate a draft questionnaire from them.
+                  </EmptyState>
+                ) : (
+                  <Stack spacing={2.5}>
+                    <Box>
+                      <MonoLabel color="primary.main" sx={{ fontSize: 9.5 }}>
+                        {[storyDesign.epicTitle, storyDesign.featureTitle]
+                          .filter(Boolean)
+                          .join(' → ') || 'Story'}
+                      </MonoLabel>
+                      <Typography
+                        sx={{
+                          fontSize: { xs: 19, md: 21 },
+                          fontWeight: 600,
+                          lineHeight: 1.3,
+                          letterSpacing: '-0.01em',
+                          mt: 0.5,
+                          color: colors.ink,
+                        }}
+                      >
+                        {storyDesign.title}
+                      </Typography>
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        sx={{ mt: 1.25, flexWrap: 'wrap', gap: 1 }}
+                      >
+                        <Stamp label={'Story #' + storyDesign.id} />
+                        <Stamp label={storyDesign.state} />
+                        <Stamp
+                          label={storyDesign.source === 'demo' ? 'Demo data' : 'Live ADO'}
+                          color={storyDesign.source === 'demo' ? 'warning.main' : 'success.main'}
+                        />
+                        {attachedStory?.id === storyDesign.id ? (
+                          <Stamp label="Attached" color="success.main" solid />
+                        ) : null}
+                      </Stack>
+                    </Box>
+
+                    {storyDesign.descriptionText ? (
+                      <Box>
+                        <MonoLabel sx={{ fontSize: 9.5 }}>Description</MonoLabel>
+                        <Typography
+                          sx={{
+                            mt: 0.5,
+                            fontSize: 13,
+                            lineHeight: 1.75,
+                            color: 'text.secondary',
+                            whiteSpace: 'pre-wrap',
+                          }}
+                        >
+                          {storyDesign.descriptionText}
+                        </Typography>
+                      </Box>
+                    ) : null}
+
+                    {storyDesign.acceptanceCriteriaText ? (
+                      <Box>
+                        <MonoLabel sx={{ fontSize: 9.5 }}>Acceptance criteria</MonoLabel>
+                        <Typography
+                          sx={{
+                            mt: 0.5,
+                            fontSize: 13,
+                            lineHeight: 1.75,
+                            color: 'text.secondary',
+                            whiteSpace: 'pre-wrap',
+                          }}
+                        >
+                          {storyDesign.acceptanceCriteriaText}
+                        </Typography>
+                      </Box>
+                    ) : null}
+
+                    <Box>
+                      <MonoLabel sx={{ fontSize: 9.5 }}>
+                        Comments / {storyDesign.comments.length}
+                      </MonoLabel>
+                      {storyDesign.comments.length === 0 ? (
+                        <Typography sx={{ mt: 0.75, fontSize: 12.5, color: 'text.secondary' }}>
+                          No comments on this story.
+                        </Typography>
+                      ) : (
+                        <Box sx={{ mt: 1, borderTop: '1px solid', borderColor: 'divider' }}>
+                          {storyDesign.comments.map((comment, commentIndex) => (
+                            <Stack
+                              key={commentIndex}
+                              direction="row"
+                              spacing={1.25}
+                              sx={{
+                                alignItems: 'flex-start',
+                                py: 1.5,
+                                borderBottom: '1px solid',
+                                borderColor: 'divider',
+                              }}
+                            >
+                              <Avatar
+                                sx={{
+                                  width: 26,
+                                  height: 26,
+                                  bgcolor: colors.spruceSoft,
+                                  color: colors.spruceDeep,
+                                  fontSize: 9,
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {getInitials(comment.author)}
+                              </Avatar>
+                              <Box sx={{ minWidth: 0 }}>
+                                <Typography sx={{ fontSize: 12, fontWeight: 600 }}>
+                                  {comment.author}{' '}
+                                  <Box
+                                    component="span"
+                                    sx={{ fontSize: 10.5, color: 'text.secondary' }}
+                                  >
+                                    {comment.createdAt}
+                                  </Box>
+                                </Typography>
+                                <Typography
+                                  sx={{
+                                    mt: 0.3,
+                                    fontSize: 12.5,
+                                    lineHeight: 1.7,
+                                    color: 'text.secondary',
+                                    whiteSpace: 'pre-wrap',
+                                  }}
+                                >
+                                  {comment.text}
+                                </Typography>
+                              </Box>
+                            </Stack>
+                          ))}
+                        </Box>
+                      )}
+                    </Box>
+
+                    <Box>
+                      <MonoLabel sx={{ fontSize: 9.5 }}>
+                        Attachments / {storyDesign.attachments.length}
+                      </MonoLabel>
+                      {storyDesign.attachments.length === 0 ? (
+                        <Typography sx={{ mt: 0.75, fontSize: 12.5, color: 'text.secondary' }}>
+                          No files attached to this story.
+                        </Typography>
+                      ) : (
+                        <Stack spacing={1} sx={{ mt: 1 }}>
+                          {storyDesign.attachments.map((attachment) => (
+                            <Box
+                              key={attachment.id}
+                              sx={{
+                                p: 1.5,
+                                border: '1px solid',
+                                borderColor: 'divider',
+                                borderRadius: '6px',
+                                bgcolor: colors.surfaceSubtle,
+                              }}
+                            >
+                              <Stack
+                                direction="row"
+                                spacing={1.25}
+                                sx={{ alignItems: 'flex-start' }}
+                              >
+                                <Box sx={{ pt: 0.15, flexShrink: 0 }}>
+                                  {fileIcon(attachment.fileName)}
+                                </Box>
+                                <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                                  <Typography
+                                    sx={{
+                                      fontSize: 12,
+                                      fontWeight: 600,
+                                      wordBreak: 'break-word',
+                                    }}
+                                  >
+                                    {attachment.fileName}{' '}
+                                    <Box
+                                      component="span"
+                                      sx={{
+                                        fontSize: 10.5,
+                                        fontWeight: 400,
+                                        color: 'text.secondary',
+                                      }}
+                                    >
+                                      {Math.max(1, Math.round(attachment.sizeBytes / 1024))} KB
+                                      {attachment.truncated ? ' · truncated' : ''}
+                                    </Box>
+                                  </Typography>
+                                  {attachment.note ? (
+                                    <Typography
+                                      sx={{ mt: 0.35, fontSize: 11, color: 'warning.main' }}
+                                    >
+                                      {attachment.note}
+                                    </Typography>
+                                  ) : null}
+                                  {attachment.extractedText ? (
+                                    <Box
+                                      component="pre"
+                                      sx={{
+                                        mt: 1,
+                                        p: 1.25,
+                                        maxHeight: 170,
+                                        overflow: 'auto',
+                                        bgcolor: colors.surface,
+                                        border: '1px solid',
+                                        borderColor: 'divider',
+                                        borderRadius: '4px',
+                                        fontFamily: fonts.mono,
+                                        fontSize: 10.5,
+                                        lineHeight: 1.7,
+                                        whiteSpace: 'pre-wrap',
+                                        color: 'text.secondary',
+                                      }}
+                                    >
+                                      {attachment.extractedText}
+                                    </Box>
+                                  ) : null}
+                                </Box>
+                              </Stack>
+                            </Box>
+                          ))}
+                        </Stack>
+                      )}
+                    </Box>
+
+                    <Box
+                      sx={{
+                        pt: 2,
+                        borderTop: '1px solid',
+                        borderColor: 'divider',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 2,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <Button
+                        variant="contained"
+                        startIcon={
+                          isGeneratingFromStory ? (
+                            <CircularProgress size={16} color="inherit" />
+                          ) : (
+                            <AutoAwesomeIcon />
+                          )
+                        }
+                        onClick={() => void handleGenerateFromStory()}
+                        disabled={isGeneratingFromStory}
+                      >
+                        {isGeneratingFromStory
+                          ? 'Generating draft…'
+                          : 'Generate draft questionnaire'}
+                      </Button>
+                      <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
+                        The draft opens in Create for review.
+                      </Typography>
+                    </Box>
+                  </Stack>
+                )}
+              </Box>
+            </Box>
+          </Box>
+        ) : (
+          <Box>
+            {teamsError ? (
+              <Alert severity="error" sx={{ m: 2 }}>
+                {teamsError}
+              </Alert>
+            ) : null}
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', lg: '0.82fr 1.18fr' },
+                alignItems: 'stretch',
+              }}
+            >
+              <Box
+                sx={{
+                  borderRight: { lg: '1px solid' },
+                  borderBottom: { xs: '1px solid', lg: 'none' },
+                  borderColor: 'divider',
+                  p: 2,
+                }}
+              >
+                <Stack
+                  direction="row"
+                  sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 2, mb: 1.25 }}
+                >
+                  <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+                    Recent scheduled meetings
+                  </Typography>
+                  <MonoLabel sx={{ fontSize: 9 }}>
+                    {isLoadingMeetings ? '…' : meetings.length + ' found'}
+                  </MonoLabel>
+                </Stack>
+                {isLoadingMeetings ? (
+                  <Box sx={{ py: 2 }}>
+                    <MonoLabel>Loading meetings…</MonoLabel>
+                  </Box>
+                ) : meetings.length === 0 ? (
+                  <Typography sx={{ py: 2, fontSize: 12.5, color: 'text.secondary' }}>
+                    No recent Teams meetings found.
+                  </Typography>
+                ) : (
+                  <Stack spacing={0.5}>
+                    {meetings.map((meeting) => {
+                      const parts = meetingDateParts(meeting.startDateTime)
+                      const isSelected = selectedMeetingId === meeting.id
+                      return (
+                        <Box
+                          key={meeting.id}
+                          component="button"
+                          type="button"
+                          onClick={() => void selectMeeting(meeting.id)}
+                          aria-current={isSelected ? 'true' : undefined}
+                          sx={{
+                            all: 'unset',
+                            boxSizing: 'border-box',
+                            width: '100%',
+                            cursor: 'pointer',
+                            display: 'grid',
+                            gridTemplateColumns: '46px 1fr auto',
+                            gap: 1.25,
+                            alignItems: 'center',
+                            px: 1.25,
+                            py: 1.25,
+                            borderRadius: '6px',
+                            bgcolor: isSelected ? colors.spruceSoft : 'transparent',
+                            boxShadow: isSelected ? 'inset 2px 0 0 ' + colors.spruce : 'none',
+                            transition: 'background-color 120ms ease',
+                            '&:hover': {
+                              bgcolor: isSelected ? colors.spruceSoft : colors.surfaceTint,
+                            },
+                            '&:focus-visible': {
+                              outline: '2px solid',
+                              outlineColor: colors.spruceBright,
+                              outlineOffset: -2,
+                            },
+                          }}
+                        >
+                          <Box
+                            sx={{
+                              textAlign: 'center',
+                              borderRight: '1px solid',
+                              borderColor: isSelected ? '#cbe5e9' : 'divider',
+                              pr: 1.25,
+                            }}
+                          >
+                            <Typography
+                              sx={{
+                                fontSize: 19,
+                                fontWeight: 600,
+                                lineHeight: 1,
+                                color: isSelected ? colors.spruceDeep : colors.ink,
+                                fontVariantNumeric: 'tabular-nums',
+                              }}
+                            >
+                              {parts.day}
+                            </Typography>
+                            <Typography
+                              sx={{
+                                fontSize: 9.5,
+                                fontWeight: 600,
+                                letterSpacing: '0.04em',
+                                mt: 0.3,
+                                color: isSelected ? colors.spruceDark : 'text.secondary',
+                              }}
+                            >
+                              {parts.month}
+                            </Typography>
+                          </Box>
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography
+                              sx={{
+                                fontSize: 12.5,
+                                fontWeight: 600,
+                                lineHeight: 1.35,
+                                color: isSelected ? colors.spruceDeep : colors.ink,
+                                display: '-webkit-box',
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              {meeting.subject}
+                            </Typography>
+                            <Typography
+                              sx={{
+                                mt: 0.3,
+                                fontSize: 10.5,
+                                color: isSelected ? colors.spruceDark : 'text.secondary',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {parts.time}
+                              {meeting.organizerDisplayName
+                                ? ' · ' + meeting.organizerDisplayName
+                                : ''}
+                            </Typography>
+                          </Box>
+                          <Stamp
+                            label={
+                              meeting.insightsStatus === 'available'
+                                ? 'Ready'
+                                : meeting.insightsStatus === 'pending'
+                                  ? 'Pending'
+                                  : 'Fetch'
+                            }
+                            color={
+                              meeting.insightsStatus === 'available'
+                                ? 'success.main'
+                                : meeting.insightsStatus === 'pending'
+                                  ? 'warning.main'
+                                  : undefined
+                            }
+                          />
+                        </Box>
+                      )
+                    })}
+                  </Stack>
+                )}
+                <Typography
+                  sx={{
+                    mt: 2,
+                    pt: 1.5,
+                    borderTop: '1px solid',
+                    borderColor: 'divider',
+                    fontSize: 11.5,
+                    lineHeight: 1.65,
+                    color: 'text.secondary',
+                  }}
+                >
+                  Scheduled meetings only. Channel meetings are not supported by the insights API.
+                </Typography>
+              </Box>
+
+              <Box sx={{ p: { xs: 2, md: 2.75 }, minWidth: 0 }}>
+                {isLoadingInsights ? (
+                  <Box sx={{ py: 3 }}>
+                    <MonoLabel>Loading meeting summary…</MonoLabel>
+                  </Box>
+                ) : !selectedMeeting ? (
+                  <EmptyState
+                    code="No meeting selected"
+                    title="Select a meeting to see its summary."
+                    traceSeed={9}
+                  >
+                    Only the facilitator notes and action items are loaded — never chat, recordings,
+                    or documents.
+                  </EmptyState>
+                ) : !meetingInsights ? (
+                  <Stack spacing={1.75} sx={{ py: 2, alignItems: 'flex-start' }}>
+                    <Typography sx={{ fontSize: 18, fontWeight: 600, color: colors.ink }}>
+                      {selectedMeeting.subject}
+                    </Typography>
+                    <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+                      {meetingDateParts(selectedMeeting.startDateTime).time}
+                      {selectedMeeting.organizerDisplayName
+                        ? ' · ' + selectedMeeting.organizerDisplayName
+                        : ''}
+                    </Typography>
+                    <Button
+                      variant="outlined"
+                      startIcon={<RefreshIcon />}
+                      onClick={() => void selectMeeting(selectedMeeting.id)}
+                    >
+                      Load summary
+                    </Button>
+                  </Stack>
+                ) : !meetingInsights.insightsAvailable ? (
+                  <Stack spacing={1.75} sx={{ py: 2, alignItems: 'flex-start' }}>
+                    <MonoLabel color="warning.main">Summary not ready</MonoLabel>
+                    <Typography sx={{ fontSize: 20, fontWeight: 600, color: colors.ink }}>
+                      This meeting has no summary yet.
+                    </Typography>
+                    <Typography
+                      sx={{
+                        fontSize: 13,
+                        lineHeight: 1.7,
+                        color: 'text.secondary',
+                        maxWidth: '58ch',
+                      }}
+                    >
+                      Microsoft publishes facilitator summaries after the meeting ends — usually
+                      within minutes, sometimes up to about four hours — and only when transcription
+                      or recording was on. Check again later.
+                    </Typography>
+                    <Button
+                      variant="outlined"
+                      startIcon={<RefreshIcon />}
+                      onClick={() => void selectMeeting(selectedMeeting.id)}
+                      sx={{ alignSelf: 'flex-start' }}
+                    >
+                      Check again
+                    </Button>
+                  </Stack>
+                ) : (
+                  <Stack spacing={2.5}>
+                    <Box>
+                      <Stack
+                        direction="row"
+                        sx={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}
+                      >
+                        <Box sx={{ minWidth: 0 }}>
+                          <MonoLabel color="primary.main">Facilitator summary</MonoLabel>
+                          <Typography
+                            sx={{
+                              fontSize: { xs: 19, md: 21 },
+                              fontWeight: 600,
+                              lineHeight: 1.3,
+                              letterSpacing: '-0.01em',
+                              mt: 0.5,
+                              color: colors.ink,
+                            }}
+                          >
+                            {meetingInsights.meeting.subject}
+                          </Typography>
+                        </Box>
+                        <Box
+                          sx={{
+                            border: '1px solid',
+                            borderColor: 'divider',
+                            borderRadius: '6px',
+                            bgcolor: colors.surfaceSubtle,
+                            px: 1.5,
+                            py: 1,
+                            textAlign: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Typography
+                            sx={{
+                              fontSize: 22,
+                              fontWeight: 600,
+                              lineHeight: 1,
+                              fontVariantNumeric: 'tabular-nums',
+                            }}
+                          >
+                            {meetingInsights.notes.length}
+                          </Typography>
+                          <MonoLabel sx={{ fontSize: 8.5 }}>Notes</MonoLabel>
+                        </Box>
+                      </Stack>
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        sx={{ mt: 1.25, flexWrap: 'wrap', gap: 1 }}
+                      >
+                        <Stamp label={meetingInsights.actionItems.length + ' action items'} />
+                        <Stamp
+                          label={
+                            meetingInsights.source === 'demo' ? 'Demo data' : 'Live from Graph'
+                          }
+                          color={
+                            meetingInsights.source === 'demo' ? 'warning.main' : 'success.main'
+                          }
+                        />
+                        {attachedMeeting?.id === meetingInsights.meeting.id ? (
+                          <Stamp label="Attached" color="success.main" solid />
+                        ) : null}
+                      </Stack>
+                    </Box>
+
+                    <Box>
+                      {meetingInsights.notes.map((note, noteIndex) => (
+                        <Box
+                          key={noteIndex}
+                          sx={{
+                            display: 'grid',
+                            gridTemplateColumns: { xs: '26px 1fr', sm: '34px 1fr' },
+                            gap: { xs: 1.5, sm: 2 },
+                            py: 2,
+                            borderTop: '1px solid',
+                            borderColor: 'divider',
+                          }}
+                        >
+                          <Box
+                            aria-hidden
+                            sx={{
+                              width: 24,
+                              height: 24,
+                              display: 'grid',
+                              placeItems: 'center',
+                              borderRadius: '4px',
+                              bgcolor: colors.spruceSoft,
+                              color: colors.spruceDark,
+                              fontFamily: fonts.mono,
+                              fontSize: 10,
+                            }}
+                          >
+                            {pad(noteIndex + 1)}
+                          </Box>
+                          <Box>
+                            <Typography sx={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.45 }}>
+                              {note.title}
+                            </Typography>
+                            <Typography
+                              sx={{
+                                mt: 0.4,
+                                fontSize: 12.5,
+                                lineHeight: 1.7,
+                                color: 'text.secondary',
+                                whiteSpace: 'pre-wrap',
+                              }}
+                            >
+                              {note.text}
+                            </Typography>
+                            {note.subpoints.length > 0 ? (
+                              <Box
+                                sx={{
+                                  mt: 1,
+                                  pl: 1.5,
+                                  borderLeft: '2px solid',
+                                  borderColor: colors.borderSoft,
+                                }}
+                              >
+                                {note.subpoints.map((subpoint, subIndex) => (
+                                  <Typography
+                                    key={subIndex}
+                                    sx={{
+                                      fontSize: 11.5,
+                                      lineHeight: 1.65,
+                                      color: 'text.secondary',
+                                      '& + &': { mt: 0.5 },
+                                    }}
+                                  >
+                                    <Box
+                                      component="span"
+                                      sx={{
+                                        fontSize: 10.5,
+                                        fontWeight: 600,
+                                        color: 'text.secondary',
+                                        mr: 0.75,
+                                      }}
+                                    >
+                                      {subpoint.title}
+                                    </Box>
+                                    {subpoint.text}
+                                  </Typography>
+                                ))}
+                              </Box>
+                            ) : null}
+                          </Box>
+                        </Box>
+                      ))}
+                    </Box>
+
+                    {meetingInsights.actionItems.length > 0 ? (
+                      <Box>
+                        <MonoLabel sx={{ fontSize: 9.5 }}>
+                          Action items / {meetingInsights.actionItems.length}
+                        </MonoLabel>
+                        <Box
+                          sx={{
+                            mt: 1,
+                            border: '1px solid',
+                            borderColor: 'divider',
+                            borderRadius: '6px',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          {meetingInsights.actionItems.map((item, itemIndex) => (
+                            <Box
+                              key={itemIndex}
+                              sx={{
+                                display: 'grid',
+                                gridTemplateColumns: '20px 1fr auto',
+                                gap: 1.25,
+                                alignItems: 'flex-start',
+                                px: 1.5,
+                                py: 1.25,
+                                borderTop: itemIndex === 0 ? 'none' : '1px solid',
+                                borderColor: 'divider',
+                              }}
+                            >
+                              <AssignmentIcon
+                                sx={{ fontSize: 15, color: 'primary.main', mt: 0.15 }}
+                              />
+                              <Box sx={{ minWidth: 0 }}>
+                                <Typography
+                                  sx={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.4 }}
+                                >
+                                  {item.title}
+                                </Typography>
+                                <Typography
+                                  sx={{
+                                    mt: 0.25,
+                                    fontSize: 11.5,
+                                    lineHeight: 1.65,
+                                    color: 'text.secondary',
+                                  }}
+                                >
+                                  {item.text}
+                                </Typography>
+                              </Box>
+                              {item.ownerDisplayName ? (
+                                <Stamp label={item.ownerDisplayName} />
+                              ) : null}
+                            </Box>
+                          ))}
+                        </Box>
+                      </Box>
+                    ) : null}
+
+                    <Stack
+                      direction="row"
+                      spacing={1.5}
+                      sx={{
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        pt: 2,
+                        borderTop: '1px solid',
+                        borderColor: 'divider',
+                      }}
+                    >
+                      <Button
+                        variant="contained"
+                        startIcon={
+                          isGeneratingFromMeeting ? (
+                            <CircularProgress size={16} color="inherit" />
+                          ) : (
+                            <AutoAwesomeIcon />
+                          )
+                        }
+                        onClick={() => void handleGenerateFromMeeting()}
+                        disabled={isGeneratingFromMeeting}
+                      >
+                        {isGeneratingFromMeeting
+                          ? 'Generating draft…'
+                          : 'Generate draft questionnaire'}
+                      </Button>
+                      {meetingInsights.recapUrl ? (
+                        <Button
+                          component="a"
+                          href={meetingInsights.recapUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          variant="outlined"
+                          startIcon={<OpenInNewIcon />}
+                        >
+                          Open recap
+                        </Button>
+                      ) : null}
+                    </Stack>
+                  </Stack>
+                )}
+              </Box>
+            </Box>
+          </Box>
+        )}
+      </Panel>
+    </Box>
+  )
+}

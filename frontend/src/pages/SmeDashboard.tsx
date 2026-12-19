@@ -5,7 +5,6 @@ import MicIcon from '@mui/icons-material/Mic'
 import SendIcon from '@mui/icons-material/Send'
 import {
   Alert,
-  Avatar,
   Box,
   Button,
   FormControl,
@@ -15,12 +14,16 @@ import {
   Select,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material'
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { AppHeader } from '../components/AppHeader'
-import { EmptyState, MonoLabel, PageFooter, Panel, Stamp } from '../components/ui'
+import { EASE_OUT, MOTION_FAST_MS, MOTION_STANDARD_MS } from '../components/Reveal'
+import { EmptyState, MonoLabel, PageFooter, PageHeader, Panel, Stamp } from '../components/ui'
 import { VoiceInterviewDialog } from '../components/VoiceInterviewDialog'
 import { useAuth } from '../context/AuthContext'
 import { fetchAssessments, submitAssessment } from '../lib/api'
@@ -30,15 +33,6 @@ import type { AiToolExperience, Assessment } from '../types'
 const likertLabels = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree']
 const likertShort = ['Str. disagree', 'Disagree', 'Neutral', 'Agree', 'Str. agree']
 
-function getInitials(name: string): string {
-  return name
-    .split(' ')
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase()
-}
-
 function pad(value: number): string {
   return String(value).padStart(2, '0')
 }
@@ -46,9 +40,11 @@ function pad(value: number): string {
 export function SmeDashboard() {
   const { user } = useAuth()
   const [assessments, setAssessments] = useState<Assessment[]>([])
+  const [listFilter, setListFilter] = useState<'todo' | 'done'>('todo')
   const [selectedId, setSelectedId] = useState('')
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [rationales, setRationales] = useState<Record<string, string>>({})
   const [yearsExperience, setYearsExperience] = useState(
     user?.yearsExperience ? String(user.yearsExperience) : '',
   )
@@ -91,7 +87,11 @@ export function SmeDashboard() {
   const totalQuestions = selected?.questions.length ?? 0
   const currentQuestion = selected?.questions[activeQuestionIndex]
   const allAnswered = totalQuestions > 0 && answeredCount === totalQuestions
-  const openCount = assessments.filter((assessment) => !assessment.submittedByMe).length
+  const todoAssessments = assessments.filter((assessment) => !assessment.submittedByMe)
+  const doneAssessments = assessments.filter((assessment) => assessment.submittedByMe)
+  const openCount = todoAssessments.length
+  const visibleAssessments = listFilter === 'todo' ? todoAssessments : doneAssessments
+  const nextOpen = todoAssessments.find((assessment) => assessment.id !== selectedId)
   const progressPercent = Math.round((answeredCount / Math.max(1, totalQuestions)) * 100)
 
   function selectAssessment(id: string) {
@@ -113,16 +113,15 @@ export function SmeDashboard() {
     const missingIndex = selected.questions.findIndex((question) => !answers[question.id])
     if (missingIndex >= 0) {
       setActiveQuestionIndex(missingIndex)
-      setError(
-        'Question ' +
-          (missingIndex + 1) +
-          ' is still open. Answer every question before submitting.',
-      )
+      setError('Question ' + (missingIndex + 1) + ' is not answered yet.')
       return
     }
     const numericYears = Number(yearsExperience)
     if (!Number.isInteger(numericYears) || numericYears < 0 || numericYears > 60) {
-      setError('Enter your years of experience in the field (0–60) before submitting.')
+      setError('Enter your years of experience under "About you" (0–60) before submitting.')
+      document
+        .getElementById('sme-about-you')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
     setIsSubmitting(true)
@@ -132,13 +131,20 @@ export function SmeDashboard() {
         numericAnswers[question.id] =
           question.type === 'statement' ? Number(answers[question.id]) : answers[question.id]
       }
+      const trimmedRationales: Record<string, string> = {}
+      for (const question of selected.questions) {
+        const text = rationales[question.id]?.trim()
+        if (text) trimmedRationales[question.id] = text
+      }
       await submitAssessment(selected.id, {
         yearsExperience: numericYears,
         aiToolExperience,
         answers: numericAnswers,
+        rationales: trimmedRationales,
       })
       setReceiptTitle(selected.title)
       setAnswers({})
+      setRationales({})
       setActiveQuestionIndex(0)
       await loadAssessments()
       setSelectedId('')
@@ -153,8 +159,11 @@ export function SmeDashboard() {
     const numericYears = Number(yearsExperience)
     if (!Number.isInteger(numericYears) || numericYears < 0 || numericYears > 60) {
       setError(
-        'Confirm your years of experience above first — voice mode uses it for weighting, just like the typed sheet.',
+        'Enter your years of experience under "About you" first. Voice mode uses it to group your answers, the same as the typed form.',
       )
+      document
+        .getElementById('sme-about-you')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
     setError('')
@@ -327,543 +336,369 @@ export function SmeDashboard() {
       <AppHeader />
       <Box
         component="main"
-        sx={{ maxWidth: 1280, mx: 'auto', px: { xs: 2.5, md: 5 }, py: { xs: 4, md: 6 } }}
+        sx={{
+          maxWidth: 1240,
+          mx: 'auto',
+          px: { xs: 2, md: 4 },
+          py: { xs: 3, md: 4 },
+        }}
       >
-        <Stack
-          direction="row"
-          sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
-        >
-          <MonoLabel color="primary.main">SME response portal</MonoLabel>
-          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-            <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: colors.success }} />
-            <MonoLabel sx={{ fontSize: 10 }}>Private channel on</MonoLabel>
-          </Stack>
-        </Stack>
-
-        <Box
-          sx={{
-            mt: 2,
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', lg: '1.22fr 0.78fr' },
-            gap: { xs: 3.5, lg: 5 },
-            alignItems: 'end',
-          }}
-        >
-          <Box>
-            <Typography
-              component="h1"
-              sx={{
-                fontSize: { xs: 36, sm: 44, md: 52 },
-                fontWeight: 300,
-                lineHeight: 1.05,
-                letterSpacing: '-0.03em',
-                maxWidth: '16ch',
-                color: colors.ink,
-              }}
+        <PageHeader
+          title="My interviews"
+          description="Answer privately from your own experience. Each questionnaire takes about five minutes."
+          actions={
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
             >
-              Your experience,
-              <br />
-              <Box component="span" sx={{ color: 'primary.main' }}>
-                on the record.
-              </Box>
-            </Typography>
-            <Typography
-              sx={{
-                mt: 2.25,
-                maxWidth: '58ch',
-                fontSize: { xs: 14.5, md: 15.5 },
-                lineHeight: 1.75,
-                color: 'text.secondary',
-              }}
-            >
-              Answer privately, from your own real cases. Nobody sees your individual responses —
-              the differences between experts are exactly what the FDE needs to learn from.
-            </Typography>
-            <Stack direction="row" spacing={1} sx={{ mt: 2, flexWrap: 'wrap', gap: 1 }}>
-              <Stamp label="Private · one voice" />
-              <Stamp label="No group answer" />
-              <Stamp label="About five minutes" />
+              <Stamp
+                label={openCount + ' to do'}
+                color={openCount > 0 ? 'primary.main' : undefined}
+              />
+              <Stamp label={doneAssessments.length + ' completed'} />
             </Stack>
-          </Box>
-
-          {user ? (
-            <Panel sx={{ p: 2.5 }}>
-              <Stack
-                direction="row"
-                sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
-              >
-                <MonoLabel>Respondent</MonoLabel>
-                <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-                  <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: colors.success }} />
-                  <MonoLabel sx={{ fontSize: 9.5, color: 'success.main' }}>Verified</MonoLabel>
-                </Stack>
-              </Stack>
-              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mt: 1.75 }}>
-                <Avatar
-                  sx={{
-                    width: 46,
-                    height: 46,
-                    bgcolor: colors.spruceSoft,
-                    color: colors.spruceDeep,
-                    fontSize: 14,
-                    fontWeight: 600,
-                    border: '1px solid',
-                    borderColor: colors.borderSoft,
-                  }}
-                >
-                  {getInitials(user.name)}
-                </Avatar>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ fontWeight: 600, lineHeight: 1.25 }}>{user.name}</Typography>
-                  <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
-                    {user.title}
-                  </Typography>
-                  <MonoLabel sx={{ fontSize: 9, mt: 0.5 }}>
-                    {user.yearsExperience !== null ? user.yearsExperience + ' yrs' : 'Years unset'}
-                    {user.aiToolExperience ? ' · AI / ' + user.aiToolExperience : ''}
-                  </MonoLabel>
-                </Box>
-              </Stack>
-              <Box sx={{ mt: 2, pt: 1.75, borderTop: '1px solid', borderColor: 'divider' }}>
-                <MonoLabel>Your context</MonoLabel>
-                <Typography
-                  sx={{ mt: 0.5, fontSize: 12, lineHeight: 1.65, color: 'text.secondary' }}
-                >
-                  Years in the field and AI familiarity only group your answers. They never rank
-                  your expertise.
-                </Typography>
-              </Box>
-            </Panel>
-          ) : null}
-        </Box>
-
-        {error ? (
-          <Alert severity="error" sx={{ mt: 3 }}>
-            {error}
-          </Alert>
-        ) : null}
+          }
+        />
 
         <Box
           sx={{
-            mt: { xs: 4, md: 5 },
+            mt: 3,
             display: 'grid',
-            gridTemplateColumns: { xs: '1fr', lg: '0.76fr 1.24fr' },
-            gap: { xs: 3, lg: 3.5 },
+            gridTemplateColumns: { xs: '1fr', lg: '320px minmax(0, 1fr)' },
+            gap: 3,
             alignItems: 'start',
           }}
         >
-          <Panel sx={{ position: { lg: 'sticky' }, top: { lg: 88 } }}>
-            <Box
-              sx={{
-                px: 2.25,
-                py: 1.75,
-                borderBottom: '1px solid',
-                borderColor: 'divider',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 2,
-              }}
-            >
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                <Typography sx={{ fontSize: 14, fontWeight: 600, color: colors.ink }}>
+          <Box sx={{ position: { lg: 'sticky' }, top: { lg: 88 }, minWidth: 0 }}>
+            <Panel>
+              <Box
+                sx={{
+                  px: 2.25,
+                  py: 1.75,
+                  borderBottom: '1px solid',
+                  borderColor: 'divider',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 2,
+                }}
+              >
+                <Typography
+                  component="h2"
+                  sx={{ fontSize: 15, fontWeight: 600, color: colors.ink }}
+                >
                   Assignments
                 </Typography>
-                <Stamp label={String(assessments.length)} />
-              </Stack>
-              <MonoLabel sx={{ fontSize: 9.5 }}>{openCount} open</MonoLabel>
-            </Box>
+                <MonoLabel sx={{ fontSize: 9.5 }}>{assessments.length} total</MonoLabel>
+              </Box>
 
-            {isLoading ? (
-              <Box sx={{ px: 2.25, py: 4 }}>
-                <MonoLabel>Reading the board…</MonoLabel>
+              <Box sx={{ p: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+                <ToggleButtonGroup
+                  size="small"
+                  exclusive
+                  fullWidth
+                  value={listFilter}
+                  onChange={(_event, next: 'todo' | 'done' | null) => {
+                    if (next) setListFilter(next)
+                  }}
+                  aria-label="Filter assignments"
+                >
+                  <ToggleButton value="todo" sx={{ textTransform: 'none' }}>
+                    To do ({openCount})
+                  </ToggleButton>
+                  <ToggleButton value="done" sx={{ textTransform: 'none' }}>
+                    Completed ({doneAssessments.length})
+                  </ToggleButton>
+                </ToggleButtonGroup>
               </Box>
-            ) : assessments.length === 0 ? (
-              <Box sx={{ p: 2.5 }}>
-                <Typography sx={{ fontSize: 20, fontWeight: 500, lineHeight: 1.25 }}>
-                  The desk is clear.
-                </Typography>
-                <Typography sx={{ mt: 1, fontSize: 13, lineHeight: 1.7, color: 'text.secondary' }}>
-                  No published questionnaires yet. Check back shortly.
-                </Typography>
-              </Box>
-            ) : (
-              <Box>
-                {assessments.map((assessment, index) => {
-                  const isSelected = assessment.id === selectedId
-                  const done = assessment.submittedByMe
-                  return (
-                    <Box
-                      key={assessment.id}
-                      component="button"
-                      type="button"
-                      disabled={done}
-                      aria-current={isSelected ? 'true' : undefined}
-                      onClick={() => selectAssessment(assessment.id)}
-                      sx={{
-                        all: 'unset',
-                        boxSizing: 'border-box',
-                        cursor: done ? 'default' : 'pointer',
-                        display: 'grid',
-                        gridTemplateColumns: '32px 1fr auto',
-                        gap: 1.5,
-                        alignItems: 'center',
-                        width: '100%',
-                        px: 2.25,
-                        py: 1.75,
-                        borderBottom: '1px solid',
-                        borderColor: 'divider',
-                        bgcolor: isSelected ? colors.spruceSoft : 'transparent',
-                        boxShadow: isSelected ? 'inset 3px 0 0 ' + colors.spruce : 'none',
-                        color: 'text.primary',
-                        opacity: done ? 0.55 : 1,
-                        transition: 'background-color 120ms ease, box-shadow 120ms ease',
-                        '&:hover': {
-                          bgcolor: done
-                            ? 'transparent'
-                            : isSelected
-                              ? colors.spruceSoft
-                              : colors.surfaceTint,
-                        },
-                        '&:focus-visible': {
-                          outline: '2px solid',
-                          outlineColor: colors.spruceBright,
-                          outlineOffset: -2,
-                        },
-                      }}
-                    >
-                      <Typography
+
+              {isLoading ? (
+                <Box sx={{ px: 2.25, py: 4 }}>
+                  <MonoLabel>Loading assignments…</MonoLabel>
+                </Box>
+              ) : visibleAssessments.length === 0 ? (
+                <Box sx={{ p: 2.25 }}>
+                  <Typography sx={{ fontSize: 14, fontWeight: 600, color: colors.ink }}>
+                    {listFilter === 'todo'
+                      ? 'Nothing open right now.'
+                      : 'No completed interviews yet.'}
+                  </Typography>
+                  <Typography
+                    sx={{ mt: 0.5, fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}
+                  >
+                    {listFilter === 'todo'
+                      ? 'New questionnaires will appear here when an FDE publishes them.'
+                      : 'Submitted interviews appear here for your records.'}
+                  </Typography>
+                </Box>
+              ) : (
+                <Box>
+                  {visibleAssessments.map((assessment) => {
+                    const isSelected = assessment.id === selectedId
+                    const done = assessment.submittedByMe
+                    const number = assessments.findIndex((item) => item.id === assessment.id) + 1
+                    return (
+                      <Box
+                        key={assessment.id}
+                        component="button"
+                        type="button"
+                        disabled={done}
+                        aria-current={isSelected ? 'true' : undefined}
+                        onClick={() => selectAssessment(assessment.id)}
                         sx={{
-                          fontFamily: fonts.mono,
-                          fontSize: 11,
-                          color: isSelected ? colors.spruceDark : 'text.secondary',
+                          all: 'unset',
+                          boxSizing: 'border-box',
+                          cursor: done ? 'default' : 'pointer',
+                          display: 'grid',
+                          gridTemplateColumns: '28px minmax(0, 1fr) auto',
+                          gap: 1.25,
+                          alignItems: 'center',
+                          width: '100%',
+                          px: 2.25,
+                          py: 1.6,
+                          borderBottom: '1px solid',
+                          borderColor: 'divider',
+                          bgcolor: isSelected ? colors.spruceSoft : 'transparent',
+                          boxShadow: isSelected ? 'inset 3px 0 0 ' + colors.spruce : 'none',
+                          color: 'text.primary',
+                          transition: 'background-color 120ms ease, box-shadow 120ms ease',
+                          '&:hover': {
+                            bgcolor: done
+                              ? 'transparent'
+                              : isSelected
+                                ? colors.spruceSoft
+                                : colors.surfaceTint,
+                          },
+                          '&:focus-visible': {
+                            outline: '2px solid',
+                            outlineColor: colors.spruceBright,
+                            outlineOffset: -2,
+                          },
                         }}
                       >
-                        {pad(index + 1)}
-                      </Typography>
-                      <Box sx={{ minWidth: 0 }}>
                         <Typography
                           sx={{
-                            fontSize: 14,
-                            fontWeight: isSelected ? 600 : 500,
-                            lineHeight: 1.35,
-                            color: isSelected ? colors.spruceDeep : colors.ink,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {assessment.title}
-                        </Typography>
-                        <Typography
-                          sx={{
-                            mt: 0.5,
-                            fontSize: 11.5,
+                            fontFamily: fonts.mono,
+                            fontSize: 10.5,
                             color: isSelected ? colors.spruceDark : 'text.secondary',
                           }}
                         >
-                          {assessment.questionCount} questions · ~5 min
+                          {pad(number)}
                         </Typography>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography
+                            sx={{
+                              fontSize: 13.5,
+                              fontWeight: isSelected ? 600 : 500,
+                              lineHeight: 1.35,
+                              color: isSelected ? colors.spruceDeep : colors.ink,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {assessment.title}
+                          </Typography>
+                          <Typography
+                            sx={{
+                              mt: 0.4,
+                              fontSize: 11.5,
+                              color: isSelected ? colors.spruceDark : 'text.secondary',
+                            }}
+                          >
+                            {assessment.questionCount} questions · ~5 min
+                          </Typography>
+                        </Box>
+                        <Stamp
+                          label={done ? 'Completed' : isSelected ? 'Open' : 'To do'}
+                          color={done ? 'success.main' : isSelected ? colors.spruce : undefined}
+                          solid={isSelected}
+                        />
                       </Box>
-                      <Stamp
-                        label={done ? 'Lodged' : isSelected ? 'Open' : 'To do'}
-                        color={done ? 'success.main' : isSelected ? colors.spruce : undefined}
-                        solid={isSelected}
-                      />
-                    </Box>
-                  )
-                })}
+                    )
+                  })}
+                </Box>
+              )}
+              <Box sx={{ px: 2.25, py: 1.5, bgcolor: colors.surfaceSubtle }}>
+                <Typography sx={{ fontSize: 11.5, lineHeight: 1.6, color: 'text.secondary' }}>
+                  Each questionnaire can be answered once. Your answers are never shown with your
+                  name.
+                </Typography>
               </Box>
-            )}
-            <Box sx={{ px: 2.25, py: 1.5, bgcolor: colors.surfaceSubtle }}>
-              <Typography sx={{ fontSize: 11.5, lineHeight: 1.6, color: 'text.secondary' }}>
-                A sheet closes after submission. Each one can be answered once.
-              </Typography>
-            </Box>
-          </Panel>
+            </Panel>
+          </Box>
 
-          <Panel>
-            {!selected ? (
-              receiptTitle ? (
-                <Box sx={{ p: { xs: 3, md: 4.5 } }}>
-                  <Stack direction="row" spacing={1.75} sx={{ alignItems: 'center' }}>
-                    <Box
-                      sx={{
-                        width: 46,
-                        height: 46,
-                        display: 'grid',
-                        placeItems: 'center',
-                        borderRadius: '50%',
-                        bgcolor: colors.successSoft,
-                        color: 'success.main',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <CheckCircleIcon />
-                    </Box>
-                    <Box>
-                      <MonoLabel color="success.main">Submission receipt</MonoLabel>
-                      <Typography
+          <Box sx={{ minWidth: 0 }}>
+            {error ? (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                {error}
+              </Alert>
+            ) : null}
+
+            <Panel>
+              {!selected ? (
+                receiptTitle ? (
+                  <Box sx={{ p: { xs: 3, md: 4.5 } }}>
+                    <Stack direction="row" spacing={1.75} sx={{ alignItems: 'center' }}>
+                      <Box
                         sx={{
-                          fontSize: { xs: 26, md: 30 },
-                          fontWeight: 500,
-                          lineHeight: 1.15,
-                          letterSpacing: '-0.01em',
+                          width: 46,
+                          height: 46,
+                          display: 'grid',
+                          placeItems: 'center',
+                          borderRadius: '50%',
+                          bgcolor: colors.successSoft,
+                          color: 'success.main',
+                          flexShrink: 0,
                         }}
                       >
-                        Response lodged.
-                      </Typography>
-                    </Box>
-                  </Stack>
-                  <Typography
-                    sx={{
-                      mt: 2.5,
-                      color: 'text.secondary',
-                      fontSize: 14,
-                      lineHeight: 1.75,
-                      maxWidth: '54ch',
-                    }}
-                  >
-                    Thank you. Your answers to <strong>{receiptTitle}</strong> were recorded
-                    privately. Nobody sees your individual responses, and this sheet cannot be
-                    submitted again.
-                  </Typography>
-                  <Box sx={{ mt: 3, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
-                    <MonoLabel sx={{ fontSize: 9.5 }}>
-                      Receipt · private, no individual answers exposed
-                    </MonoLabel>
-                  </Box>
-                  <Button
-                    variant="outlined"
-                    sx={{ mt: 3 }}
-                    onClick={() => {
-                      setReceiptTitle('')
-                      const next = assessments.find((assessment) => !assessment.submittedByMe)
-                      if (next) selectAssessment(next.id)
-                    }}
-                  >
-                    Back to assignments
-                  </Button>
-                </Box>
-              ) : (
-                <EmptyState
-                  code={isLoading ? 'Reading the board' : 'No sheet selected'}
-                  title="Pick up an interview sheet."
-                  traceSeed={4}
-                >
-                  Statements are rated 1 (strongly disagree) to 5 (strongly agree) based on your own
-                  day-to-day experience. Choose an assignment on the left to begin — or finish it by
-                  voice.
-                </EmptyState>
-              )
-            ) : (
-              <Box component="form" onSubmit={handleSubmit}>
-                <Box
-                  sx={{
-                    p: { xs: 2.5, md: 3.5 },
-                    bgcolor: colors.surfaceSubtle,
-                    borderBottom: '1px solid',
-                    borderColor: 'divider',
-                  }}
-                >
-                  <Stack
-                    direction="row"
-                    sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
-                  >
-                    <MonoLabel color="primary.main">
-                      Interview sheet / {pad(selectedIndex + 1)}
-                    </MonoLabel>
-                    <MonoLabel sx={{ fontSize: 9.5 }}>Private · one submission</MonoLabel>
-                  </Stack>
-                  <Typography
-                    sx={{
-                      fontSize: { xs: 25, md: 30 },
-                      fontWeight: 500,
-                      lineHeight: 1.15,
-                      letterSpacing: '-0.015em',
-                      mt: 1.25,
-                      maxWidth: '26ch',
-                      color: colors.ink,
-                    }}
-                  >
-                    {selected.title}
-                  </Typography>
-                  <Typography
-                    sx={{
-                      mt: 1,
-                      fontSize: 13.5,
-                      lineHeight: 1.7,
-                      color: 'text.secondary',
-                      maxWidth: '70ch',
-                    }}
-                  >
-                    {selected.description}
-                  </Typography>
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    sx={{ mt: 2, alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
-                  >
-                    <Stamp label={totalQuestions + ' questions'} />
-                    <Stamp label="About 5 min" />
-                    <Button
-                      type="button"
-                      variant="outlined"
-                      size="small"
-                      startIcon={<MicIcon />}
-                      onClick={openVoiceMode}
-                    >
-                      Answer by voice
-                    </Button>
-                  </Stack>
-
-                  <Box sx={{ mt: 2.5 }}>
-                    <Stack
-                      direction="row"
-                      sx={{ alignItems: 'baseline', justifyContent: 'space-between', mb: 0.75 }}
-                    >
-                      <MonoLabel sx={{ fontSize: 10 }}>
-                        {answeredCount} of {totalQuestions} answered
-                      </MonoLabel>
-                      <MonoLabel sx={{ fontSize: 10 }}>{progressPercent}%</MonoLabel>
-                    </Stack>
-                    <LinearProgress variant="determinate" value={progressPercent} />
-                    <Box
-                      sx={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(' + Math.max(1, totalQuestions) + ', 1fr)',
-                        gap: 0.5,
-                        mt: 1,
-                      }}
-                    >
-                      {selected.questions.map((question, index) => {
-                        const answered = Boolean(answers[question.id])
-                        const current = index === activeQuestionIndex
-                        return (
-                          <Box
-                            key={question.id}
-                            component="button"
-                            type="button"
-                            aria-label={'Go to question ' + (index + 1)}
-                            aria-current={current ? 'true' : undefined}
-                            onClick={() => setActiveQuestionIndex(index)}
-                            sx={{
-                              all: 'unset',
-                              cursor: 'pointer',
-                              height: 6,
-                              borderRadius: '3px',
-                              bgcolor: answered
-                                ? colors.spruce
-                                : current
-                                  ? colors.spruceSoft
-                                  : colors.borderSoft,
-                              transition: 'background-color 120ms ease',
-                              '&:hover': { bgcolor: answered ? colors.spruceDark : '#c5cbd0' },
-                              '&:focus-visible': {
-                                outline: '2px solid',
-                                outlineColor: colors.spruceBright,
-                                outlineOffset: 2,
-                              },
-                            }}
-                          />
-                        )
-                      })}
-                    </Box>
-                  </Box>
-                </Box>
-
-                <Box
-                  sx={{
-                    p: { xs: 2.5, md: 3.5 },
-                    borderBottom: '1px solid',
-                    borderColor: 'divider',
-                  }}
-                >
-                  <MonoLabel>Context, not judgement</MonoLabel>
-                  <Box
-                    sx={{
-                      mt: 1.5,
-                      display: 'grid',
-                      gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                      gap: 2,
-                    }}
-                  >
-                    <TextField
-                      label="Years of experience in this field"
-                      type="number"
-                      slotProps={{ htmlInput: { min: 0, max: 60 } }}
-                      value={yearsExperience}
-                      onChange={(event) => setYearsExperience(event.target.value)}
-                      required
-                    />
-                    <FormControl fullWidth>
-                      <InputLabel id="ai-experience-label">Experience with AI tools</InputLabel>
-                      <Select
-                        labelId="ai-experience-label"
-                        label="Experience with AI tools"
-                        value={aiToolExperience}
-                        onChange={(event) =>
-                          setAiToolExperience(event.target.value as AiToolExperience)
-                        }
-                      >
-                        <MenuItem value="none">Never used them</MenuItem>
-                        <MenuItem value="basic">Tried them a little</MenuItem>
-                        <MenuItem value="regular">Use them regularly</MenuItem>
-                        <MenuItem value="advanced">Use AI tools deeply / often</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Box>
-                </Box>
-
-                {currentQuestion ? (
-                  <Box sx={{ p: { xs: 2.5, md: 3.5 } }}>
-                    <Stack
-                      direction="row"
-                      sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
-                    >
-                      <MonoLabel color="primary.main">
-                        Question {pad(activeQuestionIndex + 1)} / {pad(totalQuestions)}
-                      </MonoLabel>
-                      <Stamp label={currentQuestion.type === 'mcq' ? 'Choose one' : 'Scale 1–5'} />
+                        <CheckCircleIcon />
+                      </Box>
+                      <Box>
+                        <MonoLabel color="success.main">Submission receipt</MonoLabel>
+                        <Typography
+                          component="h2"
+                          sx={{
+                            fontSize: { xs: 26, md: 30 },
+                            fontWeight: 600,
+                            lineHeight: 1.15,
+                            letterSpacing: '-0.01em',
+                          }}
+                        >
+                          Response submitted.
+                        </Typography>
+                      </Box>
                     </Stack>
                     <Typography
                       sx={{
-                        fontSize: { xs: 20, md: 24 },
-                        fontWeight: 500,
-                        lineHeight: 1.3,
-                        letterSpacing: '-0.01em',
-                        mt: 1.25,
-                        maxWidth: '38ch',
-                        color: colors.ink,
+                        mt: 2.5,
+                        color: 'text.secondary',
+                        fontSize: 14,
+                        lineHeight: 1.75,
+                        maxWidth: '58ch',
                       }}
                     >
-                      {currentQuestion.text}
+                      Thank you. Your answers to <strong>{receiptTitle}</strong> were recorded
+                      privately. Nobody sees your individual responses, and this questionnaire
+                      cannot be submitted again.
                     </Typography>
-                    <Box sx={{ mt: 2.5 }}>{renderOptions()}</Box>
-
-                    <Box
-                      sx={{
-                        mt: 3,
-                        pt: 2.5,
-                        borderTop: '1px solid',
-                        borderColor: 'divider',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 1.5,
-                        flexWrap: 'wrap',
+                    <Box sx={{ mt: 3, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+                      <MonoLabel sx={{ fontSize: 9.5 }}>
+                        Receipt · private, no individual answers exposed
+                      </MonoLabel>
+                    </Box>
+                    <Button
+                      variant="outlined"
+                      sx={{ mt: 3 }}
+                      onClick={() => {
+                        setReceiptTitle('')
+                        if (nextOpen) selectAssessment(nextOpen.id)
                       }}
                     >
+                      {nextOpen ? 'Open next questionnaire' : 'Back to assignments'}
+                    </Button>
+                  </Box>
+                ) : (
+                  <EmptyState
+                    code={isLoading ? 'Loading assignments…' : 'No questionnaire selected'}
+                    title="Choose a questionnaire from the list to start."
+                    traceSeed={4}
+                  >
+                    Rating questions use a 1 (strongly disagree) to 5 (strongly agree) scale. Answer
+                    from your own day-to-day experience — you can also answer by voice.
+                  </EmptyState>
+                )
+              ) : (
+                <Box component="form" onSubmit={handleSubmit}>
+                  <Box
+                    sx={{
+                      p: { xs: 2.5, md: 3 },
+                      borderBottom: '1px solid',
+                      borderColor: 'divider',
+                    }}
+                  >
+                    <Stack
+                      direction={{ xs: 'column', sm: 'row' }}
+                      spacing={2}
+                      sx={{
+                        alignItems: { sm: 'flex-start' },
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <Box sx={{ minWidth: 0 }}>
+                        <MonoLabel color="primary.main">
+                          Questionnaire {pad(selectedIndex + 1)} of {pad(assessments.length)}
+                        </MonoLabel>
+                        <Typography
+                          component="h2"
+                          sx={{
+                            fontSize: { xs: 24, md: 28 },
+                            fontWeight: 600,
+                            lineHeight: 1.2,
+                            letterSpacing: '-0.015em',
+                            mt: 1,
+                            color: colors.ink,
+                          }}
+                        >
+                          {selected.title}
+                        </Typography>
+                        <Typography
+                          sx={{
+                            mt: 1,
+                            fontSize: 13.5,
+                            lineHeight: 1.7,
+                            color: 'text.secondary',
+                            maxWidth: '70ch',
+                          }}
+                        >
+                          {selected.description}
+                        </Typography>
+                      </Box>
                       <Button
                         type="button"
                         variant="outlined"
-                        startIcon={<ArrowBackIcon />}
-                        disabled={activeQuestionIndex === 0}
-                        onClick={() => setActiveQuestionIndex((index) => Math.max(0, index - 1))}
+                        startIcon={<MicIcon />}
+                        onClick={openVoiceMode}
+                        sx={{ flexShrink: 0, minHeight: 42 }}
                       >
-                        Previous
+                        Answer by voice
                       </Button>
-                      <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+                    </Stack>
+
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      sx={{ mt: 2, alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
+                    >
+                      <Stamp label={totalQuestions + ' questions'} />
+                      <Stamp label="About 5 min" />
+                      <Stamp label="Private · one submission" />
+                    </Stack>
+
+                    <Box sx={{ mt: 2.5 }}>
+                      <Stack
+                        direction="row"
+                        sx={{ alignItems: 'baseline', justifyContent: 'space-between', mb: 0.75 }}
+                      >
+                        <MonoLabel sx={{ fontSize: 10 }}>
+                          {answeredCount} of {totalQuestions} answered
+                        </MonoLabel>
+                        <MonoLabel sx={{ fontSize: 10 }}>{progressPercent}%</MonoLabel>
+                      </Stack>
+                      <LinearProgress
+                        variant="determinate"
+                        value={progressPercent}
+                        sx={{ height: 6, borderRadius: '3px' }}
+                      />
+                      <Box
+                        sx={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(' + Math.max(1, totalQuestions) + ', 1fr)',
+                          gap: 0.5,
+                          mt: 1,
+                        }}
+                      >
                         {selected.questions.map((question, index) => {
                           const answered = Boolean(answers[question.id])
                           const current = index === activeQuestionIndex
@@ -872,106 +707,252 @@ export function SmeDashboard() {
                               key={question.id}
                               component="button"
                               type="button"
-                              aria-label={'Question ' + (index + 1)}
+                              title={'Go to question ' + (index + 1)}
+                              aria-label={'Go to question ' + (index + 1)}
                               aria-current={current ? 'true' : undefined}
                               onClick={() => setActiveQuestionIndex(index)}
                               sx={{
                                 all: 'unset',
                                 cursor: 'pointer',
-                                width: 28,
-                                height: 28,
-                                display: 'grid',
-                                placeItems: 'center',
+                                height: 8,
                                 borderRadius: '4px',
-                                fontFamily: fonts.mono,
-                                fontSize: 11,
-                                border: '1px solid',
-                                borderColor: current
+                                bgcolor: answered
                                   ? colors.spruce
-                                  : answered
-                                    ? colors.spruce
-                                    : colors.border,
-                                bgcolor: current
-                                  ? colors.spruce
-                                  : answered
+                                  : current
                                     ? colors.spruceSoft
-                                    : colors.surface,
-                                color: current
-                                  ? '#ffffff'
-                                  : answered
-                                    ? colors.spruceDark
-                                    : colors.slate,
-                                '&:hover': { borderColor: colors.spruce },
+                                    : colors.borderSoft,
+                                transition: 'background-color 120ms ease',
+                                '&:hover': { bgcolor: answered ? colors.spruceDark : '#c5cbd0' },
                                 '&:focus-visible': {
                                   outline: '2px solid',
                                   outlineColor: colors.spruceBright,
                                   outlineOffset: 2,
                                 },
                               }}
-                            >
-                              {pad(index + 1)}
-                            </Box>
+                            />
                           )
                         })}
-                      </Stack>
-                      {activeQuestionIndex < totalQuestions - 1 ? (
-                        <Button
-                          type="button"
-                          variant="contained"
-                          endIcon={<ArrowForwardIcon />}
-                          onClick={() =>
-                            setActiveQuestionIndex((index) =>
-                              Math.min(totalQuestions - 1, index + 1),
-                            )
-                          }
-                        >
-                          Next
-                        </Button>
-                      ) : (
-                        <MonoLabel sx={{ fontSize: 9.5 }}>End of sheet</MonoLabel>
-                      )}
+                      </Box>
                     </Box>
                   </Box>
-                ) : null}
 
-                <Box
-                  sx={{
-                    px: { xs: 2.5, md: 3.5 },
-                    py: 2.5,
-                    borderTop: '1px solid',
-                    borderColor: 'divider',
-                    bgcolor: allAnswered ? colors.successSoft : colors.surfaceSubtle,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 2,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <Box sx={{ maxWidth: '55ch' }}>
-                    <MonoLabel color={allAnswered ? 'success.main' : undefined}>
-                      {allAnswered ? 'Ready to lodge' : 'Submission'}
-                    </MonoLabel>
+                  <Box
+                    id="sme-about-you"
+                    sx={{
+                      p: { xs: 2.5, md: 3 },
+                      borderBottom: '1px solid',
+                      borderColor: 'divider',
+                      bgcolor: colors.surfaceSubtle,
+                      scrollMarginTop: 96,
+                    }}
+                  >
+                    <Typography
+                      component="h3"
+                      sx={{ fontSize: 14, fontWeight: 600, color: colors.ink }}
+                    >
+                      About you
+                    </Typography>
                     <Typography
                       sx={{ mt: 0.35, fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}
                     >
-                      {allAnswered
-                        ? 'All questions answered. Your responses are final once submitted.'
-                        : 'Every question must be answered. Use the squares to jump back.'}
+                      Saved with your answers so results can be grouped by experience. Never shown
+                      with your name.
                     </Typography>
+                    <Box
+                      sx={{
+                        mt: 2,
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                        gap: 2,
+                      }}
+                    >
+                      <TextField
+                        label="Years of experience in this field"
+                        type="number"
+                        slotProps={{ htmlInput: { min: 0, max: 60 } }}
+                        value={yearsExperience}
+                        onChange={(event) => setYearsExperience(event.target.value)}
+                        required
+                      />
+                      <FormControl fullWidth>
+                        <InputLabel id="ai-experience-label">Experience with AI tools</InputLabel>
+                        <Select
+                          labelId="ai-experience-label"
+                          label="Experience with AI tools"
+                          value={aiToolExperience}
+                          onChange={(event) =>
+                            setAiToolExperience(event.target.value as AiToolExperience)
+                          }
+                        >
+                          <MenuItem value="none">Never used them</MenuItem>
+                          <MenuItem value="basic">Tried them a little</MenuItem>
+                          <MenuItem value="regular">Use them regularly</MenuItem>
+                          <MenuItem value="advanced">Use AI tools deeply / often</MenuItem>
+                        </Select>
+                      </FormControl>
+                    </Box>
                   </Box>
-                  <Button
-                    type="submit"
-                    variant="contained"
-                    startIcon={<SendIcon />}
-                    disabled={isSubmitting}
+
+                  {currentQuestion ? (
+                    <Box sx={{ p: { xs: 2.5, md: 3.5 } }}>
+                      <AnimatePresence mode="wait" initial={false}>
+                        <motion.div
+                          key={currentQuestion.id}
+                          initial={{ opacity: 0 }}
+                          animate={{
+                            opacity: 1,
+                            transition: { duration: MOTION_STANDARD_MS, ease: EASE_OUT },
+                          }}
+                          exit={{
+                            opacity: 0,
+                            transition: { duration: MOTION_FAST_MS, ease: EASE_OUT },
+                          }}
+                        >
+                          <Stack
+                            direction="row"
+                            sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
+                          >
+                            <MonoLabel color="primary.main">
+                              Question {pad(activeQuestionIndex + 1)} of {pad(totalQuestions)}
+                            </MonoLabel>
+                            <Stamp
+                              label={currentQuestion.type === 'mcq' ? 'Choose one' : 'Rate 1–5'}
+                            />
+                          </Stack>
+                          <Typography
+                            component="h3"
+                            sx={{
+                              fontSize: { xs: 20, md: 24 },
+                              fontWeight: 600,
+                              lineHeight: 1.3,
+                              letterSpacing: '-0.01em',
+                              mt: 1.25,
+                              maxWidth: '46ch',
+                              color: colors.ink,
+                            }}
+                          >
+                            {currentQuestion.text}
+                          </Typography>
+                          <Box sx={{ mt: 2.5 }}>{renderOptions()}</Box>
+
+                          <TextField
+                            label="Why? Add a recent example (optional)"
+                            placeholder="One or two sentences in your own words. This helps the FDE understand your answer, without your name attached."
+                            multiline
+                            minRows={2}
+                            fullWidth
+                            sx={{ mt: 2.5 }}
+                            slotProps={{ htmlInput: { maxLength: 1000 } }}
+                            value={rationales[currentQuestion.id] ?? ''}
+                            onChange={(event) =>
+                              setRationales((current) => ({
+                                ...current,
+                                [currentQuestion.id]: event.target.value,
+                              }))
+                            }
+                          />
+
+                          <Box
+                            sx={{
+                              mt: 3,
+                              pt: 2.5,
+                              borderTop: '1px solid',
+                              borderColor: 'divider',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 1.5,
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <Button
+                              type="button"
+                              variant="outlined"
+                              startIcon={<ArrowBackIcon />}
+                              disabled={activeQuestionIndex === 0}
+                              onClick={() =>
+                                setActiveQuestionIndex((index) => Math.max(0, index - 1))
+                              }
+                            >
+                              Previous
+                            </Button>
+                            {activeQuestionIndex < totalQuestions - 1 ? (
+                              <Button
+                                type="button"
+                                variant="contained"
+                                endIcon={<ArrowForwardIcon />}
+                                onClick={() =>
+                                  setActiveQuestionIndex((index) =>
+                                    Math.min(totalQuestions - 1, index + 1),
+                                  )
+                                }
+                              >
+                                Next
+                              </Button>
+                            ) : (
+                              <MonoLabel
+                                color={allAnswered ? 'success.main' : undefined}
+                                sx={{ fontSize: 9.5 }}
+                              >
+                                {allAnswered
+                                  ? 'All questions answered — submit below'
+                                  : 'Last question'}
+                              </MonoLabel>
+                            )}
+                          </Box>
+                        </motion.div>
+                      </AnimatePresence>
+                    </Box>
+                  ) : null}
+
+                  <Box
+                    sx={{
+                      px: { xs: 2.5, md: 3.5 },
+                      py: 2.5,
+                      borderTop: '1px solid',
+                      borderColor: 'divider',
+                      bgcolor: allAnswered ? colors.successSoft : colors.surfaceSubtle,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 2,
+                      flexWrap: 'wrap',
+                    }}
                   >
-                    {isSubmitting ? 'Submitting…' : 'Submit private responses'}
-                  </Button>
+                    <Box sx={{ maxWidth: '58ch' }}>
+                      <MonoLabel color={allAnswered ? 'success.main' : undefined}>
+                        {allAnswered ? 'Ready to submit' : 'Submit'}
+                      </MonoLabel>
+                      <Typography
+                        sx={{
+                          mt: 0.35,
+                          fontSize: 12.5,
+                          lineHeight: 1.6,
+                          color: 'text.secondary',
+                        }}
+                      >
+                        {allAnswered
+                          ? 'All questions answered. Your responses are final once submitted.'
+                          : 'Answer all ' +
+                            totalQuestions +
+                            ' questions to submit. ' +
+                            (totalQuestions - answeredCount) +
+                            ' still open.'}
+                      </Typography>
+                    </Box>
+                    <Button
+                      type="submit"
+                      variant="contained"
+                      startIcon={<SendIcon />}
+                      disabled={!allAnswered || isSubmitting}
+                    >
+                      {isSubmitting ? 'Submitting…' : 'Submit responses'}
+                    </Button>
+                  </Box>
                 </Box>
-              </Box>
-            )}
-          </Panel>
+              )}
+            </Panel>
+          </Box>
         </Box>
       </Box>
 
@@ -995,6 +976,7 @@ export function SmeDashboard() {
         onSubmitted={() => {
           setIsVoiceOpen(false)
           setAnswers({})
+          setRationales({})
           setReceiptTitle(selected?.title ?? 'Your questionnaire')
           void loadAssessments().then(() => setSelectedId(''))
         }}

@@ -1,0 +1,482 @@
+import AddIcon from '@mui/icons-material/Add'
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import ChecklistIcon from '@mui/icons-material/Checklist'
+import DeleteIcon from '@mui/icons-material/Delete'
+import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Divider,
+  FormControl,
+  FormControlLabel,
+  IconButton,
+  Radio,
+  RadioGroup,
+  Select,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material'
+import type { FormEvent } from 'react'
+import { MonoLabel, Panel, Stamp } from '../../components/ui'
+import { colors, fonts } from '../../theme'
+import type { AssessmentStatus, QuestionDraft } from '../../types'
+import type { AttachedMeeting, AttachedStory } from './types'
+
+export interface CreateFormState {
+  title: string
+  description: string
+  status: AssessmentStatus
+  questions: QuestionDraft[]
+  validQuestionCount: number
+  missionReady: boolean
+  checklist: { label: string; detail: string; done: boolean }[]
+  attachedStory: AttachedStory | null
+  attachedMeeting: AttachedMeeting | null
+  onTitleChange: (value: string) => void
+  onDescriptionChange: (value: string) => void
+  onStatusChange: (status: AssessmentStatus) => void
+  onQuestionChange: (index: number, patch: Partial<QuestionDraft>) => void
+  onAddQuestion: () => void
+  onRemoveQuestion: (index: number) => void
+}
+
+export interface CreateAiState {
+  processTitle: string
+  processContext: string
+  isGenerating: boolean
+  generateError: string
+  generateSuccess: string
+  aiReply: string
+  aiError: string
+  isPinging: boolean
+  onProcessTitleChange: (value: string) => void
+  onProcessContextChange: (value: string) => void
+  onGenerate: () => void
+  onPing: () => void
+}
+
+function SectionTitle({ title, helper }: { title: string; helper: string }) {
+  return (
+    <Box>
+      <Typography component="h2" sx={{ fontSize: 16, fontWeight: 600, color: colors.ink }}>
+        {title}
+      </Typography>
+      <Typography sx={{ mt: 0.35, fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}>
+        {helper}
+      </Typography>
+    </Box>
+  )
+}
+
+export function CreateQuestionnaireTab({
+  error,
+  form,
+  ai,
+  onSubmit,
+  onGoToImport,
+}: {
+  error: string
+  form: CreateFormState
+  ai: CreateAiState
+  onSubmit: () => void
+  onGoToImport: () => void
+}) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    onSubmit()
+  }
+
+  const hasSource = Boolean(form.attachedStory || form.attachedMeeting)
+
+  return (
+    <Box component="form" onSubmit={handleSubmit} noValidate>
+      {error ? (
+        <Alert severity="error" sx={{ mb: 2.5 }}>
+          {error}
+        </Alert>
+      ) : null}
+
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 360px' },
+          gap: 3,
+          alignItems: 'start',
+        }}
+      >
+        <Stack spacing={3} sx={{ minWidth: 0 }}>
+          <Panel sx={{ p: { xs: 2.25, md: 3 } }}>
+            <SectionTitle
+              title="Details"
+              helper="SMEs see this title and description before they open the first question."
+            />
+            <Stack spacing={2} sx={{ mt: 2 }}>
+              <TextField
+                label="Questionnaire title"
+                value={form.title}
+                onChange={(event) => form.onTitleChange(event.target.value)}
+                placeholder="e.g. Field-service visit process discovery"
+                slotProps={{ htmlInput: { maxLength: 120 } }}
+                required
+              />
+              <TextField
+                label="Description"
+                value={form.description}
+                onChange={(event) => form.onDescriptionChange(event.target.value)}
+                placeholder="What is this about, and how will the answers be used?"
+                multiline
+                minRows={3}
+                helperText="Shown to SMEs on the first screen."
+                required
+              />
+            </Stack>
+          </Panel>
+
+          <Panel sx={{ p: { xs: 2.25, md: 3 } }}>
+            <Stack
+              direction="row"
+              sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}
+            >
+              <SectionTitle
+                title="Questions"
+                helper="Use multiple choice for fixed answers, or a 1–5 rating for statements. Keep the whole questionnaire close to five minutes."
+              />
+              <Stamp label={form.questions.length + ' total'} />
+            </Stack>
+
+            {form.questions.map((question, index) => (
+              <Box
+                key={index}
+                sx={{
+                  mt: 2,
+                  p: 2,
+                  border: '1px solid',
+                  borderColor: colors.borderSoft,
+                  borderRadius: '8px',
+                  bgcolor: colors.surfaceSubtle,
+                }}
+              >
+                <Stack
+                  direction="row"
+                  sx={{
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 1.5,
+                    mb: 1.5,
+                  }}
+                >
+                  <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
+                    <Box
+                      sx={{
+                        px: 1,
+                        height: 26,
+                        display: 'grid',
+                        placeItems: 'center',
+                        borderRadius: '4px',
+                        bgcolor: colors.spruceSoft,
+                        color: colors.spruceDark,
+                        fontFamily: fonts.mono,
+                        fontSize: 10.5,
+                        fontWeight: 600,
+                      }}
+                    >
+                      Q{index + 1}
+                    </Box>
+                    <FormControl size="small" sx={{ minWidth: 190 }}>
+                      <Select
+                        value={question.type}
+                        onChange={(event) =>
+                          form.onQuestionChange(index, {
+                            type: event.target.value as QuestionDraft['type'],
+                          })
+                        }
+                        slotProps={{
+                          input: { 'aria-label': 'Answer type for question ' + (index + 1) },
+                        }}
+                      >
+                        <MenuItem value="mcq">Multiple choice</MenuItem>
+                        <MenuItem value="statement">Rating 1–5</MenuItem>
+                      </Select>
+                    </FormControl>
+                  </Stack>
+                  <IconButton
+                    aria-label={'Remove question ' + (index + 1)}
+                    size="small"
+                    disabled={form.questions.length <= 1}
+                    onClick={() => form.onRemoveQuestion(index)}
+                  >
+                    <DeleteIcon fontSize="small" />
+                  </IconButton>
+                </Stack>
+                <Stack spacing={1.5}>
+                  <TextField
+                    label="Question"
+                    value={question.text}
+                    onChange={(event) => form.onQuestionChange(index, { text: event.target.value })}
+                    placeholder="Ask about one thing at a time"
+                    required
+                  />
+                  {question.type === 'mcq' ? (
+                    <TextField
+                      label="Answer options"
+                      value={question.optionsText}
+                      onChange={(event) =>
+                        form.onQuestionChange(index, { optionsText: event.target.value })
+                      }
+                      placeholder="Option A, Option B, Option C"
+                      helperText="Separate options with commas. Add at least two."
+                      required
+                    />
+                  ) : (
+                    <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
+                      SMEs rate this from 1 (strongly disagree) to 5 (strongly agree).
+                    </Typography>
+                  )}
+                </Stack>
+              </Box>
+            ))}
+
+            <Button
+              type="button"
+              variant="outlined"
+              fullWidth
+              startIcon={<AddIcon />}
+              onClick={form.onAddQuestion}
+              sx={{ mt: 2, borderStyle: 'dashed' }}
+            >
+              Add question
+            </Button>
+          </Panel>
+        </Stack>
+
+        <Stack spacing={3} sx={{ position: { lg: 'sticky' }, top: { lg: 88 }, minWidth: 0 }}>
+          <Panel ticks sx={{ p: 2.5 }}>
+            <Typography component="h2" sx={{ fontSize: 16, fontWeight: 600, color: colors.ink }}>
+              Publish
+            </Typography>
+
+            <Stack spacing={1.25} sx={{ mt: 2 }}>
+              {form.checklist.map((item) => (
+                <Stack
+                  key={item.label}
+                  direction="row"
+                  spacing={1.1}
+                  sx={{ alignItems: 'center', minWidth: 0 }}
+                >
+                  {item.done ? (
+                    <CheckCircleIcon
+                      fontSize="small"
+                      sx={{ color: 'success.main', flexShrink: 0 }}
+                    />
+                  ) : (
+                    <RadioButtonUncheckedIcon
+                      fontSize="small"
+                      sx={{ color: 'text.secondary', flexShrink: 0 }}
+                    />
+                  )}
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.3 }}>
+                      {item.label}
+                    </Typography>
+                    <Typography
+                      noWrap
+                      title={item.detail}
+                      sx={{ fontSize: 11.5, lineHeight: 1.4, color: 'text.secondary' }}
+                    >
+                      {item.detail}
+                    </Typography>
+                  </Box>
+                </Stack>
+              ))}
+            </Stack>
+
+            <Divider sx={{ my: 2 }} />
+
+            <MonoLabel sx={{ fontSize: 9.5 }}>Visibility</MonoLabel>
+            <RadioGroup
+              value={form.status}
+              onChange={(event) => form.onStatusChange(event.target.value as AssessmentStatus)}
+              sx={{ mt: 0.5 }}
+            >
+              <FormControlLabel
+                value="published"
+                control={<Radio size="small" />}
+                label={
+                  <Box>
+                    <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Publish now</Typography>
+                    <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>
+                      SMEs can answer it right away.
+                    </Typography>
+                  </Box>
+                }
+                sx={{ alignItems: 'flex-start', py: 0.25 }}
+              />
+              <FormControlLabel
+                value="draft"
+                control={<Radio size="small" />}
+                label={
+                  <Box>
+                    <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Save as draft</Typography>
+                    <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>
+                      Only you can see it for now.
+                    </Typography>
+                  </Box>
+                }
+                sx={{ alignItems: 'flex-start', py: 0.25 }}
+              />
+            </RadioGroup>
+
+            <Divider sx={{ my: 2 }} />
+
+            <MonoLabel sx={{ fontSize: 9.5 }}>Linked source</MonoLabel>
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{ mt: 1, flexWrap: 'wrap', gap: 1, alignItems: 'center' }}
+            >
+              {form.attachedStory ? (
+                <Stamp
+                  label={'Story #' + form.attachedStory.id + ' attached'}
+                  color="success.main"
+                />
+              ) : null}
+              {form.attachedMeeting ? (
+                <Stamp label="Teams meeting attached" color="success.main" />
+              ) : null}
+              {!hasSource ? (
+                <>
+                  <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
+                    No source linked.
+                  </Typography>
+                  <Button type="button" size="small" onClick={onGoToImport}>
+                    Import context
+                  </Button>
+                </>
+              ) : null}
+            </Stack>
+
+            <Button
+              type="submit"
+              variant="contained"
+              size="large"
+              fullWidth
+              disabled={!form.missionReady}
+              startIcon={<ChecklistIcon />}
+              sx={{ mt: 2.5, minHeight: 46 }}
+            >
+              {form.status === 'published' ? 'Publish questionnaire' : 'Save draft'}
+            </Button>
+            {!form.missionReady ? (
+              <Typography sx={{ mt: 1, fontSize: 11.5, color: 'text.secondary' }}>
+                Complete the checklist above to continue.
+              </Typography>
+            ) : null}
+          </Panel>
+
+          <Panel sx={{ p: 2.5 }}>
+            <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+              <AutoAwesomeIcon sx={{ fontSize: 18, color: 'secondary.main' }} />
+              <Typography component="h2" sx={{ fontSize: 16, fontWeight: 600, color: colors.ink }}>
+                Generate with AI
+              </Typography>
+            </Stack>
+            <Typography sx={{ mt: 0.35, fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}>
+              Describe the process. AI fills in the title, description, and questions on the left.
+              You can edit everything before publishing.
+            </Typography>
+            <Stack spacing={1.5} sx={{ mt: 2 }}>
+              <TextField
+                label="Process title"
+                value={ai.processTitle}
+                onChange={(event) => ai.onProcessTitleChange(event.target.value)}
+                placeholder="e.g. Laptop onboarding for new joiners"
+              />
+              <TextField
+                label="What happens, and where it hurts"
+                value={ai.processContext}
+                onChange={(event) => ai.onProcessContextChange(event.target.value)}
+                placeholder="Who does the work, the steps, systems used, exceptions…"
+                multiline
+                minRows={3}
+              />
+              <Button
+                type="button"
+                variant="outlined"
+                fullWidth
+                startIcon={
+                  ai.isGenerating ? (
+                    <CircularProgress size={16} color="inherit" />
+                  ) : (
+                    <AutoAwesomeIcon />
+                  )
+                }
+                onClick={ai.onGenerate}
+                disabled={ai.isGenerating}
+              >
+                {ai.isGenerating ? 'Generating…' : 'Generate draft'}
+              </Button>
+            </Stack>
+            {ai.generateError ? (
+              <Alert severity="error" sx={{ mt: 1.5 }}>
+                {ai.generateError}
+              </Alert>
+            ) : null}
+            {ai.generateSuccess ? (
+              <Alert severity="success" sx={{ mt: 1.5 }}>
+                {ai.generateSuccess}
+              </Alert>
+            ) : null}
+            <Divider sx={{ my: 2 }} />
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
+              <Box
+                sx={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  bgcolor: ai.aiError
+                    ? 'error.main'
+                    : ai.aiReply
+                      ? 'success.main'
+                      : 'text.disabled',
+                  flexShrink: 0,
+                }}
+              />
+              <Button
+                type="button"
+                size="small"
+                onClick={ai.onPing}
+                disabled={ai.isPinging}
+                sx={{ flexShrink: 0, textTransform: 'none' }}
+              >
+                {ai.isPinging ? 'Testing…' : 'Test AI connection'}
+              </Button>
+              {ai.aiReply ? (
+                <Typography
+                  noWrap
+                  title={ai.aiReply}
+                  sx={{ fontFamily: fonts.mono, fontSize: 10.5, color: 'text.secondary' }}
+                >
+                  {ai.aiReply}
+                </Typography>
+              ) : null}
+              {ai.aiError ? (
+                <Typography
+                  noWrap
+                  title={ai.aiError}
+                  sx={{ fontFamily: fonts.mono, fontSize: 10.5, color: 'error.main' }}
+                >
+                  {ai.aiError}
+                </Typography>
+              ) : null}
+            </Stack>
+          </Panel>
+        </Stack>
+      </Box>
+    </Box>
+  )
+}

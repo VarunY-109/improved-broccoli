@@ -252,14 +252,67 @@ export function SectionHeading({
   )
 }
 
+export function PageHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string
+  description?: string
+  actions?: ReactNode
+}) {
+  return (
+    <Stack
+      direction={{ xs: 'column', sm: 'row' }}
+      spacing={2}
+      sx={{
+        alignItems: { xs: 'flex-start', sm: 'flex-end' },
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+      }}
+    >
+      <Box sx={{ minWidth: 0 }}>
+        <Typography
+          component="h1"
+          sx={{
+            fontSize: { xs: 26, md: 30 },
+            fontWeight: 600,
+            lineHeight: 1.15,
+            letterSpacing: '-0.02em',
+            color: colors.ink,
+          }}
+        >
+          {title}
+        </Typography>
+        {description ? (
+          <Typography
+            sx={{
+              mt: 0.75,
+              fontSize: 13.5,
+              lineHeight: 1.6,
+              color: 'text.secondary',
+              maxWidth: '66ch',
+            }}
+          >
+            {description}
+          </Typography>
+        ) : null}
+      </Box>
+      {actions ? <Box sx={{ flexShrink: 0 }}>{actions}</Box> : null}
+    </Stack>
+  )
+}
+
 export function Panel({
   children,
   ticks = false,
   sx,
+  id,
 }: {
   children: ReactNode
   ticks?: boolean
   sx?: Sx
+  id?: string
 }) {
   const accentSx = ticks
     ? {
@@ -278,6 +331,7 @@ export function Panel({
     : {}
   return (
     <Box
+      id={id}
       sx={mergeSx(
         {
           position: 'relative',
