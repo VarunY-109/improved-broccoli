@@ -492,7 +492,7 @@ export function FdeDashboard() {
             placeItems: 'center',
             borderRadius: '4px',
             border: '1px solid',
-            borderColor: '#cbe5e9',
+            borderColor: colors.borderSoft,
             color: colors.spruce,
             fontFamily: fonts.mono,
             fontSize: 9,
@@ -1159,7 +1159,7 @@ export function FdeDashboard() {
                                           gridRow: { xs: '2', sm: '1' },
                                           height: 6,
                                           borderRadius: '3px',
-                                          bgcolor: '#eef1f2',
+                                          bgcolor: colors.surfaceTint,
                                           overflow: 'hidden',
                                         }}
                                       >
@@ -1298,7 +1298,7 @@ export function FdeDashboard() {
                                                     gridColumn: '1 / -1',
                                                     height: 4,
                                                     borderRadius: '2px',
-                                                    bgcolor: '#e7eaed',
+                                                    bgcolor: colors.borderSoft,
                                                     overflow: 'hidden',
                                                   }}
                                                 >
@@ -1680,7 +1680,7 @@ export function FdeDashboard() {
                                               p: 1.25,
                                               maxHeight: 170,
                                               overflow: 'auto',
-                                              bgcolor: '#ffffff',
+                                              bgcolor: colors.surface,
                                               border: '1px solid',
                                               borderColor: 'divider',
                                               borderRadius: '4px',

@@ -16,6 +16,19 @@
       rel="stylesheet"
     />
     <title>ExpertSignal · Private expert research</title>
+    <script>
+      // Apply the saved/system colour scheme before first paint to avoid a flash.
+      try {
+        var storedTheme = localStorage.getItem('expert-signal-theme')
+        var initialTheme =
+          storedTheme === 'dark' || storedTheme === 'light'
+            ? storedTheme
+            : window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light'
+        document.documentElement.dataset.esTheme = initialTheme
+      } catch (error) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

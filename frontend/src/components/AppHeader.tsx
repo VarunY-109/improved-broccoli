@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { colors, fonts, shadows } from '../theme'
+import { ThemeModeToggle } from './ThemeModeToggle'
 import { MonoLabel, SignalMark } from './ui'
 
 function getInitials(name: string): string {
@@ -45,10 +46,10 @@ export function AppHeader() {
     >
       <Box
         sx={{
-          bgcolor: 'rgba(255,255,255,0.96)',
+          bgcolor: colors.surface,
           backdropFilter: 'saturate(160%) blur(10px)',
           border: '1px solid',
-          borderColor: scrolled ? colors.borderSoft : '#e6eaeb',
+          borderColor: colors.borderSoft,
           borderTop: 0,
           borderRadius: scrolled ? 0 : { xs: 0, md: '8px' },
           boxShadow: scrolled ? '0px 1px 2px rgba(21,25,29,0.08)' : shadows.card,
@@ -158,12 +159,13 @@ export function AppHeader() {
                 fontSize: 12,
                 fontWeight: 600,
                 border: '1px solid',
-                borderColor: '#cbe5e9',
+                borderColor: colors.borderSoft,
               }}
             >
               {getInitials(user.name)}
             </Avatar>
             <Box aria-hidden sx={{ width: '1px', height: 24, bgcolor: colors.borderSoft }} />
+            <ThemeModeToggle />
             <IconButton
               aria-label="Log out"
               onClick={() => {
@@ -176,7 +178,7 @@ export function AppHeader() {
                 '&:hover': {
                   color: colors.spruceDark,
                   bgcolor: colors.spruceSoft,
-                  borderColor: '#cbe5e9',
+                  borderColor: colors.borderSoft,
                 },
               }}
             >

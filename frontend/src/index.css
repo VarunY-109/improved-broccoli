@@ -7,18 +7,18 @@ body,
 
 body {
   margin: 0;
-  background-color: #f8f9fa;
-  color: #2d3234;
+  background-color: var(--es-page, #f8f9fa);
+  color: var(--es-ink-soft, #2d3234);
 }
 
 ::selection {
-  background: #ddf0f3;
-  color: #193d4b;
+  background: var(--es-spruce-soft, #ddf0f3);
+  color: var(--es-spruce-deep, #193d4b);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #b6bdc0 #edf1f2;
+  scrollbar-color: var(--es-border, #b6bdc0) var(--es-page-alt, #edf1f2);
 }
 
 ::-webkit-scrollbar {
@@ -27,17 +27,17 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #f5f6f6;
+  background: var(--es-page-alt, #f5f6f6);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #c5cbd0;
-  border: 2px solid #f5f6f6;
+  background: var(--es-border, #c5cbd0);
+  border: 2px solid var(--es-page-alt, #f5f6f6);
   border-radius: 8px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #8a9298;
+  background: var(--es-muted, #8a9298);
 }
 
 @media (prefers-reduced-motion: reduce) {

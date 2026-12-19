@@ -7,6 +7,7 @@ import { Alert, Box, Button, InputAdornment, Stack, TextField, Typography } from
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
+import { ThemeModeToggle } from '../components/ThemeModeToggle'
 import { MonoLabel, Panel, SignalMark, Stamp } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { dashboardPathForRole } from '../lib/api'
@@ -138,14 +139,16 @@ export function LoginPage() {
               py: 0.4,
               borderRadius: '999px',
               bgcolor: colors.successSoft,
-              border: '1px solid #c4f3d6',
+              border: '1px solid',
+              borderColor: colors.borderSoft,
             }}
           >
             <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: colors.success }} />
-            <Typography sx={{ fontSize: 11.5, fontWeight: 500, color: '#0d4422' }}>
+            <Typography sx={{ fontSize: 11.5, fontWeight: 500, color: colors.success }}>
               Demo workspace online
             </Typography>
           </Box>
+          <ThemeModeToggle />
         </Stack>
 
         <Box sx={{ mt: { xs: 6, md: 9 }, maxWidth: 720 }}>
@@ -352,12 +355,12 @@ export function LoginPage() {
                       borderRadius: '6px',
                       border: '1px solid',
                       borderColor: active ? colors.spruce : 'transparent',
-                      bgcolor: active ? '#ffffff' : 'transparent',
+                      bgcolor: active ? colors.surface : 'transparent',
                       color: active ? colors.spruceDeep : 'text.primary',
                       boxShadow: active ? '0px 1px 2px rgba(21,25,29,0.10)' : 'none',
                       transition:
                         'background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease',
-                      '&:hover': { bgcolor: active ? '#ffffff' : 'rgba(255,255,255,0.7)' },
+                      '&:hover': { bgcolor: active ? colors.surface : colors.surfaceTint },
                       '&:focus-visible': {
                         outline: '2px solid',
                         outlineColor: 'primary.light',

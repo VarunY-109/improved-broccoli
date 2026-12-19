@@ -300,7 +300,7 @@ export function VoiceInterviewDialog({
             pr: 1.5,
             borderBottom: '1px solid',
             borderColor: 'divider',
-            bgcolor: '#ffffff',
+            bgcolor: colors.surface,
           }}
         >
           <Box
@@ -355,7 +355,7 @@ export function VoiceInterviewDialog({
           <Box
             sx={{
               border: '1px solid',
-              borderColor: '#cbe5e9',
+              borderColor: colors.borderSoft,
               borderRadius: '6px',
               bgcolor: colors.spruceSoft,
               px: 2,
@@ -485,7 +485,7 @@ export function VoiceInterviewDialog({
                         borderRadius: '4px',
                         border: '1px solid',
                         borderColor: 'divider',
-                        bgcolor: '#ffffff',
+                        bgcolor: colors.surface,
                         fontSize: 14,
                         fontWeight: 600,
                         color: colors.slate,
@@ -617,7 +617,7 @@ export function VoiceInterviewDialog({
                   sx={{
                     border: '1px solid',
                     borderColor: 'divider',
-                    bgcolor: '#ffffff',
+                    bgcolor: colors.surface,
                     '&:hover': { bgcolor: colors.surfaceTint, borderColor: colors.border },
                   }}
                 >

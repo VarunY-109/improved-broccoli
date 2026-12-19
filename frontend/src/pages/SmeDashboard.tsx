@@ -170,7 +170,7 @@ export function SmeDashboard() {
       cursor: 'pointer',
       border: '1px solid',
       borderColor: checked ? colors.spruce : colors.border,
-      bgcolor: checked ? colors.spruceSoft : '#ffffff',
+      bgcolor: checked ? colors.spruceSoft : colors.surface,
       color: checked ? colors.spruceDeep : 'text.primary',
       borderRadius: '6px',
       transition: 'border-color 120ms ease, background-color 120ms ease',
@@ -216,7 +216,7 @@ export function SmeDashboard() {
                     borderRadius: '4px',
                     border: '1px solid',
                     borderColor: checked ? colors.spruce : colors.border,
-                    bgcolor: checked ? colors.spruce : '#ffffff',
+                    bgcolor: checked ? colors.spruce : colors.surface,
                     color: checked ? '#ffffff' : colors.slate,
                     fontFamily: fonts.mono,
                     fontSize: 11,
@@ -278,7 +278,7 @@ export function SmeDashboard() {
                   py: { xs: 1.35, sm: 1.6 },
                   width: '100%',
                   textAlign: 'center',
-                  bgcolor: checked ? colors.spruce : '#ffffff',
+                  bgcolor: checked ? colors.spruce : colors.surface,
                   color: checked ? '#ffffff' : 'text.primary',
                   borderColor: checked ? colors.spruce : colors.border,
                   '&:hover': { borderColor: checked ? colors.spruce : colors.spruceBright },
@@ -408,7 +408,7 @@ export function SmeDashboard() {
                     fontSize: 14,
                     fontWeight: 600,
                     border: '1px solid',
-                    borderColor: '#cbe5e9',
+                    borderColor: colors.borderSoft,
                   }}
                 >
                   {getInitials(user.name)}
@@ -756,7 +756,7 @@ export function SmeDashboard() {
                                 ? colors.spruce
                                 : current
                                   ? colors.spruceSoft
-                                  : '#e7eaed',
+                                  : colors.borderSoft,
                               transition: 'background-color 120ms ease',
                               '&:hover': { bgcolor: answered ? colors.spruceDark : '#c5cbd0' },
                               '&:focus-visible': {
@@ -895,7 +895,7 @@ export function SmeDashboard() {
                                   ? colors.spruce
                                   : answered
                                     ? colors.spruceSoft
-                                    : '#ffffff',
+                                    : colors.surface,
                                 color: current
                                   ? '#ffffff'
                                   : answered
