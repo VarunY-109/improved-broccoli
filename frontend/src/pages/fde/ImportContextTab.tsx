@@ -906,7 +906,7 @@ export function ImportContextTab({
                             sx={{
                               textAlign: 'center',
                               borderRight: '1px solid',
-                              borderColor: isSelected ? '#cbe5e9' : 'divider',
+                              borderColor: isSelected ? colors.spruce : 'divider',
                               pr: 1.25,
                             }}
                           >

@@ -1,4 +1,8 @@
 import AddIcon from '@mui/icons-material/Add'
+import ArticleIcon from '@mui/icons-material/Article'
+import ChecklistIcon from '@mui/icons-material/Checklist'
+import RocketLaunchIcon from '@mui/icons-material/RocketLaunch'
+import SendIcon from '@mui/icons-material/Send'
 import {
   Alert,
   Box,
@@ -44,13 +48,37 @@ export function QuestionnairesTab({
     0,
   )
   const stats = [
-    { label: 'Questionnaires', value: assessments.length, note: 'Created in total' },
-    { label: 'Published', value: publishedCount, note: 'Visible to SMEs' },
-    { label: 'Responses', value: totalSubmissions, note: 'Across all questionnaires' },
+    {
+      label: 'Questionnaires',
+      value: assessments.length,
+      note: 'Created in total',
+      icon: <ArticleIcon sx={{ fontSize: 20 }} />,
+      accent: colors.spruce,
+      iconColor: '#ffffff',
+    },
+    {
+      label: 'Published',
+      value: publishedCount,
+      note: 'Visible to SMEs',
+      icon: <RocketLaunchIcon sx={{ fontSize: 19 }} />,
+      accent: colors.brand,
+      iconColor: '#141024',
+    },
+    {
+      label: 'Responses',
+      value: totalSubmissions,
+      note: 'Across all questionnaires',
+      icon: <SendIcon sx={{ fontSize: 19 }} />,
+      accent: colors.lime,
+      iconColor: '#141024',
+    },
     {
       label: 'In open report',
       value: summary ? summary.totalSubmissions : '—',
       note: summary ? summary.assessment.title : 'No questionnaire selected',
+      icon: <ChecklistIcon sx={{ fontSize: 20 }} />,
+      accent: colors.info,
+      iconColor: '#ffffff',
     },
   ]
 
@@ -60,24 +88,41 @@ export function QuestionnairesTab({
         sx={{
           display: 'grid',
           gridTemplateColumns: { xs: '1fr 1fr', lg: 'repeat(4, 1fr)' },
-          gap: 2,
+          gap: 2.25,
         }}
       >
         {stats.map((stat) => (
           <Box
             key={stat.label}
             sx={{
-              p: 2,
-              borderRadius: '8px',
+              p: 2.25,
+              borderRadius: '16px',
               bgcolor: 'background.paper',
-              border: '1px solid',
-              borderColor: colors.borderSoft,
+              border: '1.5px solid ' + colors.ink,
+              boxShadow: '4px 4px 0 0 ' + colors.shadow,
             }}
           >
+            <Box
+              aria-hidden
+              sx={{
+                width: 38,
+                height: 38,
+                display: 'grid',
+                placeItems: 'center',
+                borderRadius: '10px',
+                bgcolor: stat.accent,
+                color: stat.iconColor,
+                border: '1.5px solid ' + colors.ink,
+                mb: 1.5,
+              }}
+            >
+              {stat.icon}
+            </Box>
             <Typography
               sx={{
-                fontSize: { xs: 24, md: 28 },
-                fontWeight: 600,
+                fontFamily: fonts.display,
+                fontSize: { xs: 30, md: 38 },
+                fontWeight: 800,
                 lineHeight: 1,
                 color: colors.ink,
                 fontVariantNumeric: 'tabular-nums',
@@ -268,10 +313,11 @@ export function QuestionnairesTab({
                   <Typography
                     component="h2"
                     sx={{
-                      fontSize: { xs: 21, md: 24 },
-                      fontWeight: 600,
-                      lineHeight: 1.25,
-                      letterSpacing: '-0.01em',
+                      fontFamily: fonts.display,
+                      fontSize: { xs: 24, md: 28 },
+                      fontWeight: 800,
+                      lineHeight: 1.15,
+                      letterSpacing: '-0.015em',
                       mt: 0.75,
                       color: colors.ink,
                     }}

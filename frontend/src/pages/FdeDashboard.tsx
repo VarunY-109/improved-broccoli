@@ -27,7 +27,6 @@ import { QuestionnairesTab } from './fde/QuestionnairesTab'
 import type { AttachedMeeting, AttachedStory, FdeTab } from './fde/types'
 
 const emptyQuestion: QuestionDraft = { type: 'statement', text: '', optionsText: '' }
-const tabSx = { minHeight: 44, textTransform: 'none', fontWeight: 600, fontSize: 14 }
 
 export function FdeDashboard() {
   const [activeTab, setActiveTab] = useState<FdeTab>('questionnaires')
@@ -286,6 +285,7 @@ export function FdeDashboard() {
         }}
       >
         <PageHeader
+          eyebrow="FDE workspace"
           title="Questionnaires"
           description="Create questionnaires, import context from your tools, and read what SMEs told you."
           actions={
@@ -302,39 +302,68 @@ export function FdeDashboard() {
           }
         />
 
-        <Box sx={{ mt: 2.5, borderBottom: '1px solid', borderColor: colors.borderSoft }}>
+        <Box
+          sx={{
+            mt: 3,
+            display: 'inline-flex',
+            maxWidth: '100%',
+            p: 0.6,
+            bgcolor: colors.surface,
+            border: '1.5px solid ' + colors.ink,
+            borderRadius: '999px',
+            boxShadow: '4px 4px 0 0 ' + colors.shadow,
+            overflow: 'hidden',
+          }}
+        >
           <Tabs
             value={activeTab}
             onChange={(_event, value: FdeTab) => selectTab(value)}
             aria-label="Workspace sections"
             variant="scrollable"
             allowScrollButtonsMobile
+            sx={{
+              minHeight: 0,
+              '& .MuiTabs-indicator': { display: 'none' },
+              '& .MuiTabs-flexContainer': { gap: 0.5 },
+              '& .MuiTab-root': {
+                minHeight: 40,
+                minWidth: 0,
+                borderRadius: '999px',
+                px: { xs: 1.5, sm: 2.25 },
+                textTransform: 'none',
+                fontWeight: 600,
+                fontSize: 13.5,
+                color: colors.slate,
+                transition: 'background-color 140ms ease, color 140ms ease',
+                '&.Mui-selected': {
+                  bgcolor: colors.spruce,
+                  color: (theme) => (theme.palette.mode === 'dark' ? '#141024' : '#ffffff'),
+                },
+              },
+            }}
           >
             <Tab
               value="questionnaires"
               label={'Questionnaires' + (assessments.length ? ' (' + assessments.length + ')' : '')}
               icon={<AssignmentIcon sx={{ fontSize: 18 }} />}
               iconPosition="start"
-              sx={tabSx}
             />
             <Tab
               value="create"
               label="Create"
               icon={<NoteAddIcon sx={{ fontSize: 18 }} />}
               iconPosition="start"
-              sx={tabSx}
             />
             <Tab
               value="import"
               label="Import context"
               icon={<CloudDownloadIcon sx={{ fontSize: 18 }} />}
               iconPosition="start"
-              sx={tabSx}
             />
           </Tabs>
         </Box>
 
-        <Box sx={{ mt: 3, display: activeTab === 'questionnaires' ? 'block' : 'none' }}>
+        <Box sx={{ mt: 3.5, display: activeTab === 'questionnaires' ? 'block' : 'none' }}>
           <QuestionnairesTab
             assessments={assessments}
             summary={summary}

@@ -183,7 +183,7 @@ export function SmeDashboard() {
       color: checked ? colors.spruceDeep : 'text.primary',
       borderRadius: '6px',
       transition: 'border-color 120ms ease, background-color 120ms ease',
-      '&:hover': { borderColor: checked ? colors.spruce : '#b6bdc0' },
+      '&:hover': { borderColor: checked ? colors.spruce : colors.spruceBright },
       '&:focus-visible': {
         outline: '2px solid',
         outlineColor: colors.spruceBright,
@@ -344,6 +344,7 @@ export function SmeDashboard() {
         }}
       >
         <PageHeader
+          eyebrow="SME workspace"
           title="My interviews"
           description="Answer privately from your own experience. Each questionnaire takes about five minutes."
           actions={
@@ -536,7 +537,7 @@ export function SmeDashboard() {
               </Alert>
             ) : null}
 
-            <Panel>
+            <Panel ticks>
               {!selected ? (
                 receiptTitle ? (
                   <Box sx={{ p: { xs: 3, md: 4.5 } }}>
@@ -560,10 +561,11 @@ export function SmeDashboard() {
                         <Typography
                           component="h2"
                           sx={{
-                            fontSize: { xs: 26, md: 30 },
-                            fontWeight: 600,
-                            lineHeight: 1.15,
-                            letterSpacing: '-0.01em',
+                            fontFamily: fonts.display,
+                            fontSize: { xs: 28, md: 34 },
+                            fontWeight: 800,
+                            lineHeight: 1.1,
+                            letterSpacing: '-0.015em',
                           }}
                         >
                           Response submitted.
@@ -633,9 +635,10 @@ export function SmeDashboard() {
                         <Typography
                           component="h2"
                           sx={{
-                            fontSize: { xs: 24, md: 28 },
-                            fontWeight: 600,
-                            lineHeight: 1.2,
+                            fontFamily: fonts.display,
+                            fontSize: { xs: 27, md: 34 },
+                            fontWeight: 800,
+                            lineHeight: 1.12,
                             letterSpacing: '-0.015em',
                             mt: 1,
                             color: colors.ink,
@@ -681,7 +684,7 @@ export function SmeDashboard() {
                         direction="row"
                         sx={{ alignItems: 'baseline', justifyContent: 'space-between', mb: 0.75 }}
                       >
-                        <MonoLabel sx={{ fontSize: 10 }}>
+                        <MonoLabel sx={{ fontSize: 10, color: 'primary.dark' }}>
                           {answeredCount} of {totalQuestions} answered
                         </MonoLabel>
                         <MonoLabel sx={{ fontSize: 10 }}>{progressPercent}%</MonoLabel>
@@ -722,7 +725,9 @@ export function SmeDashboard() {
                                     ? colors.spruceSoft
                                     : colors.borderSoft,
                                 transition: 'background-color 120ms ease',
-                                '&:hover': { bgcolor: answered ? colors.spruceDark : '#c5cbd0' },
+                                '&:hover': {
+                                  bgcolor: answered ? colors.spruceDark : colors.spruceBright,
+                                },
                                 '&:focus-visible': {
                                   outline: '2px solid',
                                   outlineColor: colors.spruceBright,
@@ -822,12 +827,13 @@ export function SmeDashboard() {
                           <Typography
                             component="h3"
                             sx={{
-                              fontSize: { xs: 20, md: 24 },
-                              fontWeight: 600,
-                              lineHeight: 1.3,
+                              fontFamily: fonts.display,
+                              fontSize: { xs: 23, md: 29 },
+                              fontWeight: 700,
+                              lineHeight: 1.2,
                               letterSpacing: '-0.01em',
                               mt: 1.25,
-                              maxWidth: '46ch',
+                              maxWidth: '36ch',
                               color: colors.ink,
                             }}
                           >

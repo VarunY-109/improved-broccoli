@@ -1,9 +1,29 @@
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import LogoutIcon from '@mui/icons-material/Logout'
-import { AppBar, Avatar, Box, IconButton, Stack, Toolbar, Typography } from '@mui/material'
-import { useEffect, useState } from 'react'
+import {
+  AppBar,
+  Avatar,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  IconButton,
+  Menu,
+  MenuItem,
+  Stack,
+  Switch,
+  Toolbar,
+  Typography,
+} from '@mui/material'
+import { useState } from 'react'
+import type { MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { colors, fonts, shadows } from '../theme'
+import { useThemeMode } from '../context/ThemeModeContext'
+import { colors, fonts } from '../theme'
 import { ThemeModeToggle } from './ThemeModeToggle'
 import { MonoLabel, SignalMark } from './ui'
 
@@ -18,52 +38,58 @@ function getInitials(name: string): string {
 
 export function AppHeader() {
   const { user, logout } = useAuth()
+  const { mode, toggleMode } = useThemeMode()
   const navigate = useNavigate()
-  const [scrolled, setScrolled] = useState(false)
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
+  const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null)
+  const [aboutOpen, setAboutOpen] = useState(false)
 
   if (!user) return null
 
+  const menuOpen = Boolean(menuAnchor)
+  const openProfileMenu = (event: MouseEvent<HTMLElement>) => {
+    setMenuAnchor(event.currentTarget)
+  }
+  const closeProfileMenu = () => setMenuAnchor(null)
+  const handleLogout = () => {
+    closeProfileMenu()
+    logout()
+    navigate('/login', { replace: true })
+  }
+
   return (
-    <AppBar
-      position="sticky"
-      elevation={0}
-      sx={{
-        top: 0,
-        bgcolor: 'transparent',
-        backgroundImage: 'none',
-        color: colors.ink,
-        p: scrolled ? 0 : { xs: 0, md: '8px 8px 0' },
-        transition: 'padding 180ms ease',
-        zIndex: (theme) => theme.zIndex.appBar,
-      }}
-    >
-      <Box
+    <>
+      <AppBar
+        position="sticky"
+        elevation={0}
         sx={{
+          top: 0,
           bgcolor: colors.surface,
-          backdropFilter: 'saturate(160%) blur(10px)',
-          border: '1px solid',
-          borderColor: colors.borderSoft,
-          borderTop: 0,
-          borderRadius: scrolled ? 0 : { xs: 0, md: '8px' },
-          boxShadow: scrolled ? '0px 1px 2px rgba(21,25,29,0.08)' : shadows.card,
-          transition: 'border-radius 180ms ease, box-shadow 180ms ease, border-color 180ms ease',
+          backgroundImage: 'none',
+          color: colors.ink,
+          borderBottom: '1.5px solid',
+          borderColor: colors.ink,
+          zIndex: (theme) => theme.zIndex.appBar,
+          '&::before': {
+            content: '""',
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: 0,
+            height: 4,
+            background:
+              'linear-gradient(90deg, var(--es-spruce) 0%, var(--es-brand) 48%, var(--es-lime) 100%)',
+          },
         }}
       >
         <Toolbar
           disableGutters
           sx={{
-            maxWidth: 1280,
+            maxWidth: 1240,
             width: '100%',
             mx: 'auto',
-            px: { xs: 2, md: 3 },
-            minHeight: { xs: 58, md: 64 },
+            px: { xs: 2, md: 4 },
+            minHeight: { xs: 60, md: 66 },
+            pt: 0.5,
             gap: { xs: 1.5, md: 2.5 },
           }}
         >
@@ -72,13 +98,14 @@ export function AppHeader() {
             spacing={1.25}
             sx={{ alignItems: 'center', flexGrow: 1, minWidth: 0 }}
           >
-            <SignalMark size={32} />
+            <SignalMark size={34} />
             <Box sx={{ minWidth: 0 }}>
               <Typography
                 sx={{
-                  fontSize: 18,
-                  fontWeight: 600,
-                  lineHeight: 1.05,
+                  fontFamily: fonts.display,
+                  fontSize: 23,
+                  fontWeight: 800,
+                  lineHeight: 1,
                   letterSpacing: '-0.02em',
                   color: colors.ink,
                 }}
@@ -91,7 +118,7 @@ export function AppHeader() {
                   fontSize: 8.5,
                   letterSpacing: '0.12em',
                   color: 'text.secondary',
-                  mt: 0.25,
+                  mt: 0.35,
                 }}
               >
                 Private expert research
@@ -102,7 +129,7 @@ export function AppHeader() {
               aria-hidden
               sx={{
                 display: { xs: 'none', lg: 'block' },
-                width: '1px',
+                width: '1.5px',
                 height: 26,
                 bgcolor: colors.borderSoft,
                 mx: 0.5,
@@ -116,15 +143,16 @@ export function AppHeader() {
             >
               <Box
                 sx={{
-                  px: 1,
+                  px: 1.1,
                   py: 0.3,
-                  borderRadius: '4px',
-                  bgcolor: colors.spruceSoft,
-                  color: colors.spruceDark,
+                  borderRadius: '999px',
+                  bgcolor: colors.lime,
+                  color: '#141024',
+                  border: '1.5px solid ' + colors.ink,
                   fontFamily: fonts.mono,
-                  fontSize: 10.5,
-                  fontWeight: 500,
-                  letterSpacing: '0.04em',
+                  fontSize: 10,
+                  fontWeight: 700,
+                  letterSpacing: '0.06em',
                   textTransform: 'uppercase',
                   flexShrink: 0,
                 }}
@@ -150,43 +178,158 @@ export function AppHeader() {
                 {user.title}
               </Typography>
             </Stack>
-            <Avatar
-              sx={{
-                width: 34,
-                height: 34,
-                bgcolor: colors.spruceSoft,
-                color: colors.spruceDeep,
-                fontSize: 12,
-                fontWeight: 600,
-                border: '1px solid',
-                borderColor: colors.borderSoft,
-              }}
-            >
-              {getInitials(user.name)}
-            </Avatar>
-            <Box aria-hidden sx={{ width: '1px', height: 24, bgcolor: colors.borderSoft }} />
             <ThemeModeToggle />
             <IconButton
               aria-label="Log out"
-              onClick={() => {
-                logout()
-                navigate('/login', { replace: true })
-              }}
+              onClick={handleLogout}
               sx={{
                 color: 'text.secondary',
-                border: '1px solid transparent',
+                border: '1.5px solid',
+                borderColor: colors.border,
+                bgcolor: colors.surface,
                 '&:hover': {
-                  color: colors.spruceDark,
-                  bgcolor: colors.spruceSoft,
-                  borderColor: colors.borderSoft,
+                  color: colors.ink,
+                  bgcolor: colors.limeSoft,
+                  borderColor: colors.ink,
                 },
               }}
             >
               <LogoutIcon fontSize="small" />
             </IconButton>
+            <IconButton
+              aria-label="Profile menu"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={openProfileMenu}
+              sx={{ p: 0.25, borderRadius: '50%' }}
+            >
+              <Avatar
+                sx={{
+                  width: 36,
+                  height: 36,
+                  bgcolor: colors.brand,
+                  color: '#141024',
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              >
+                {getInitials(user.name)}
+              </Avatar>
+            </IconButton>
           </Stack>
         </Toolbar>
-      </Box>
-    </AppBar>
+      </AppBar>
+
+      <Menu
+        anchorEl={menuAnchor}
+        open={menuOpen}
+        onClose={closeProfileMenu}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{
+          paper: { sx: { minWidth: 300, maxWidth: 340, mt: 1.25, borderRadius: '16px' } },
+        }}
+      >
+        <Box sx={{ px: 2, py: 1.75 }}>
+          <Stack
+            direction="row"
+            sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
+          >
+            <MonoLabel>Profile</MonoLabel>
+            <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+              <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: colors.success }} />
+              <MonoLabel sx={{ fontSize: 9.5, color: 'success.main' }}>Verified</MonoLabel>
+            </Stack>
+          </Stack>
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mt: 1.5 }}>
+            <Avatar
+              sx={{
+                width: 46,
+                height: 46,
+                bgcolor: colors.brand,
+                color: '#141024',
+                fontSize: 14,
+                fontWeight: 700,
+              }}
+            >
+              {getInitials(user.name)}
+            </Avatar>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography sx={{ fontWeight: 600, lineHeight: 1.25 }}>{user.name}</Typography>
+              <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>{user.title}</Typography>
+              <MonoLabel sx={{ fontSize: 9, mt: 0.5 }}>
+                {user.yearsExperience !== null ? user.yearsExperience + ' yrs' : 'Years unset'}
+                {user.aiToolExperience ? ' · AI / ' + user.aiToolExperience : ''}
+              </MonoLabel>
+            </Box>
+          </Stack>
+          <Typography sx={{ mt: 1.75, fontSize: 12, lineHeight: 1.65, color: 'text.secondary' }}>
+            Years in the field and AI familiarity only group answers. They never rank expertise.
+          </Typography>
+        </Box>
+
+        <Divider />
+
+        <Box sx={{ px: 2, pt: 1.5 }}>
+          <MonoLabel>Settings</MonoLabel>
+        </Box>
+        <Stack
+          direction="row"
+          sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 2, py: 1.25 }}
+        >
+          <Typography sx={{ fontSize: 13.5 }}>Dark mode</Typography>
+          <Switch
+            size="small"
+            checked={mode === 'dark'}
+            onChange={toggleMode}
+            slotProps={{ input: { 'aria-label': 'Toggle dark mode' } }}
+          />
+        </Stack>
+
+        <Divider />
+
+        <MenuItem
+          onClick={() => {
+            closeProfileMenu()
+            setAboutOpen(true)
+          }}
+          sx={{ py: 1.25 }}
+        >
+          <InfoOutlinedIcon fontSize="small" sx={{ mr: 1.25, color: 'text.secondary' }} />
+          About ExpertSignal
+        </MenuItem>
+        <MenuItem onClick={handleLogout} sx={{ py: 1.25 }}>
+          <LogoutIcon fontSize="small" sx={{ mr: 1.25, color: 'text.secondary' }} />
+          Log out
+        </MenuItem>
+      </Menu>
+
+      <Dialog open={aboutOpen} onClose={() => setAboutOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle
+          sx={{
+            fontFamily: fonts.display,
+            fontWeight: 800,
+            fontSize: 24,
+            borderBottom: '1.5px solid ' + colors.borderSoft,
+          }}
+        >
+          About ExpertSignal
+        </DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 13.5, lineHeight: 1.7, color: 'text.secondary' }}>
+            ExpertSignal collects each expert’s view privately and independently — by typed form or
+            voice conversation — then compares agreement and disagreement by experience, never by
+            seniority ranking.
+          </Typography>
+          <Typography sx={{ mt: 1.5, fontSize: 13.5, lineHeight: 1.7, color: 'text.secondary' }}>
+            FDEs launch questionnaires from field context, Azure DevOps stories, or Teams meeting
+            summaries, and read the segmented signal to decide what to ask next.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAboutOpen(false)}>Close</Button>
+        </DialogActions>
+      </Dialog>
+    </>
   )
 }

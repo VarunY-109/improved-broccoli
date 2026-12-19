@@ -116,9 +116,10 @@ export function LoginPage() {
             <Box>
               <Typography
                 sx={{
-                  fontSize: 22,
-                  fontWeight: 600,
-                  lineHeight: 1.05,
+                  fontFamily: fonts.display,
+                  fontSize: 25,
+                  fontWeight: 800,
+                  lineHeight: 1,
                   letterSpacing: '-0.02em',
                   color: colors.ink,
                 }}
@@ -152,21 +153,37 @@ export function LoginPage() {
         </Stack>
 
         <Box sx={{ mt: { xs: 6, md: 9 }, maxWidth: 720 }}>
-          <MonoLabel color="primary.main">Independent expert interviews</MonoLabel>
+          <MonoLabel color="primary.main" sx={{ fontSize: 11 }}>
+            Independent expert interviews
+          </MonoLabel>
           <Typography
             component="h1"
             sx={{
-              fontSize: { xs: 40, sm: 52, md: 62, xl: 68 },
-              fontWeight: 300,
-              lineHeight: 1.05,
-              letterSpacing: '-0.03em',
+              fontFamily: fonts.display,
+              fontSize: { xs: 42, sm: 58, md: 68, xl: 76 },
+              fontWeight: 800,
+              lineHeight: 1.02,
+              letterSpacing: '-0.025em',
               color: colors.ink,
               mt: 2,
-              maxWidth: '15ch',
+              maxWidth: '13ch',
             }}
           >
             Every expert hears a{' '}
-            <Box component="span" sx={{ color: 'primary.main' }}>
+            <Box
+              component="span"
+              sx={{
+                display: 'inline-block',
+                fontStyle: 'italic',
+                bgcolor: colors.lime,
+                color: '#141024',
+                px: 1.1,
+                borderRadius: '12px',
+                border: '2px solid ' + colors.ink,
+                boxShadow: '4px 4px 0 0 ' + colors.shadow,
+                transform: 'rotate(-1.5deg)',
+              }}
+            >
               different
             </Box>{' '}
             signal.
@@ -203,16 +220,17 @@ export function LoginPage() {
               <Box
                 aria-hidden
                 sx={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: '6px',
-                  bgcolor: colors.spruceSoft,
-                  color: colors.spruceDark,
+                  width: 30,
+                  height: 30,
+                  borderRadius: '9px',
+                  bgcolor: index === 1 ? colors.brand : colors.spruce,
+                  color: index === 1 ? '#141024' : '#ffffff',
+                  border: '1.5px solid ' + colors.ink,
                   display: 'grid',
                   placeItems: 'center',
                   fontFamily: fonts.mono,
-                  fontSize: 11,
-                  fontWeight: 500,
+                  fontSize: 11.5,
+                  fontWeight: 700,
                   mt: 0.25,
                 }}
               >
@@ -256,8 +274,8 @@ export function LoginPage() {
         sx={{
           position: 'relative',
           bgcolor: colors.surfaceSubtle,
-          borderLeft: { lg: '1px solid' },
-          borderColor: { lg: colors.borderSoft },
+          borderLeft: { lg: '1.5px solid' },
+          borderColor: { lg: colors.ink },
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -275,7 +293,7 @@ export function LoginPage() {
             width: 320,
             height: 320,
             borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(47,128,140,0.16) 0%, rgba(47,128,140,0) 68%)',
+            background: 'radial-gradient(circle, rgba(91,61,245,0.22) 0%, rgba(91,61,245,0) 68%)',
             pointerEvents: 'none',
           }}
         />
@@ -288,7 +306,7 @@ export function LoginPage() {
             width: 300,
             height: 300,
             borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(255,70,45,0.10) 0%, rgba(255,70,45,0) 70%)',
+            background: 'radial-gradient(circle, rgba(255,90,31,0.18) 0%, rgba(255,90,31,0) 70%)',
             pointerEvents: 'none',
           }}
         />
@@ -303,10 +321,11 @@ export function LoginPage() {
                 <MonoLabel color="primary.main">Access</MonoLabel>
                 <Typography
                   sx={{
-                    fontSize: { xs: 26, md: 29 },
-                    fontWeight: 500,
-                    letterSpacing: '-0.02em',
-                    lineHeight: 1.15,
+                    fontFamily: fonts.display,
+                    fontSize: { xs: 26, md: 30 },
+                    fontWeight: 800,
+                    letterSpacing: '-0.015em',
+                    lineHeight: 1.12,
                     mt: 0.5,
                   }}
                 >
@@ -331,7 +350,7 @@ export function LoginPage() {
                 bgcolor: colors.surfaceTint,
                 border: '1px solid',
                 borderColor: colors.borderSoft,
-                borderRadius: '8px',
+                borderRadius: '999px',
               }}
             >
               {(Object.keys(portals) as Role[]).map((key) => {
@@ -352,12 +371,12 @@ export function LoginPage() {
                       alignItems: 'center',
                       gap: 1.1,
                       p: 1.25,
-                      borderRadius: '6px',
-                      border: '1px solid',
+                      borderRadius: '999px',
+                      border: '1.5px solid',
                       borderColor: active ? colors.spruce : 'transparent',
                       bgcolor: active ? colors.surface : 'transparent',
                       color: active ? colors.spruceDeep : 'text.primary',
-                      boxShadow: active ? '0px 1px 2px rgba(21,25,29,0.10)' : 'none',
+                      boxShadow: active ? '3px 3px 0 0 ' + colors.shadow : 'none',
                       transition:
                         'background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease',
                       '&:hover': { bgcolor: active ? colors.surface : colors.surfaceTint },
