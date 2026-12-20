@@ -1,0 +1,21 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: improved-broccoli
+  description: ExpertSignal — private expert interview workspace with FDE/SME dashboards, AI questionnaire generation, Teams/ADO integrations, and voice mode.
+  annotations:
+    github.com/project-slug: VarunY-109/improved-broccoli
+  links:
+    - title: GitHub Repository
+      url: https://github.com/VarunY-109/improved-broccoli
+  tags:
+    - react
+    - typescript
+    - express
+    - postgres
+    - redis
+    - ai
+spec:
+  type: service
+  lifecycle: experimental
+  owner: user:default/varuny-109
