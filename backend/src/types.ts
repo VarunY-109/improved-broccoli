@@ -55,6 +55,8 @@ export interface Submission {
   yearsExperience: number
   aiToolExperience: AiToolExperience
   answers: Record<string, AnswerValue>
+  // Optional free-text "why" per question id, from the typed form.
+  rationales: Record<string, string>
   submittedAt: string
 }
 
@@ -75,19 +77,76 @@ export interface VoiceTranscriptEntry {
   at: string
 }
 
+/** Per-FDE auto-refresh schedule for one loaded ADO Epic tree. */
+export interface EpicRefreshSetting {
+  epicId: string
+  intervalHours: number
+  lastRefreshedAt: string | null
+}
+
 export interface VoiceSession {
   id: string
   smeId: string
   assessmentId: string
+  title: string
   provider: string
   model: string
-  status: 'active' | 'completed' | 'ended' | 'error'
+  status: 'active' | 'paused' | 'completed' | 'ended' | 'error'
   currentQuestionId: string | null
   yearsExperience: number
   aiToolExperience: AiToolExperience
   draftAnswers: Record<string, AnswerValue>
+  rationales: Record<string, string>
   transcript: VoiceTranscriptEntry[]
+  dayKey: string
+  pausedAt: string | null
+  deletedAt: string | null
   createdAt: string
   updatedAt: string
   endedAt: string | null
+}
+
+export interface VoiceSessionSummary {
+  id: string
+  assessmentId: string
+  assessmentTitle: string
+  title: string
+  status: VoiceSession['status']
+  answeredCount: number
+  totalQuestions: number
+  dayKey: string
+  preview: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** Same-day in-progress typed answers for one SME + assessment. */
+export interface AssessmentDraft {
+  assessmentId: string
+  smeId: string
+  dayKey: string
+  currentIndex: number
+  answers: Record<string, string>
+  rationales: Record<string, string>
+  yearsExperience: string
+  aiToolExperience: AiToolExperience
+  updatedAt: string
+}
+
+export type PerspectiveStance = 'held' | 'adjusted' | 'conditional'
+
+/** Post-debate note captured after the voice AI raised a contrasting prior view. */
+export interface VoicePerspective {
+  id: string
+  assessmentId: string
+  questionId: string
+  sessionId: string
+  smeId: string
+  initialValue: AnswerValue
+  postValue: AnswerValue | null
+  counterpoint: string
+  responseSummary: string
+  stance: PerspectiveStance
+  conditions: string | null
+  createdAt: string
 }

@@ -7,6 +7,8 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf'
 import RefreshIcon from '@mui/icons-material/Refresh'
+import ScheduleIcon from '@mui/icons-material/Schedule'
+import SearchIcon from '@mui/icons-material/Search'
 import SlideshowIcon from '@mui/icons-material/Slideshow'
 import TableChartIcon from '@mui/icons-material/TableChart'
 import {
@@ -16,23 +18,32 @@ import {
   Button,
   CircularProgress,
   Collapse,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   IconButton,
   Stack,
+  TextField,
   Typography,
 } from '@mui/material'
 import { useCallback, useEffect, useState } from 'react'
 import { EmptyState, MonoLabel, Panel, Stamp } from '../../components/ui'
 import {
-  fetchAdoHierarchy,
+  clearEpicRefreshSetting,
+  fetchAdoEpic,
+  fetchEpicRefreshSetting,
   fetchMeetingInsights,
   fetchStoryDesign,
   fetchTeamsMeetings,
   generateQuestionnaireFromMeeting,
   generateQuestionnaireFromStory,
+  saveEpicRefreshSetting,
 } from '../../lib/api'
 import { colors, fonts } from '../../theme'
 import type {
   AdoTreeNode,
+  EpicRefreshSetting,
   GeneratedQuestionnaireDraft,
   MeetingInsights,
   StoryDesign,
@@ -73,6 +84,29 @@ function meetingDateParts(value: string): { day: string; month: string; time: st
     month: date.toLocaleString(undefined, { month: 'short' }).toUpperCase(),
     time: date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
   }
+}
+
+// Local YYYY-MM-DD key so native date-picker values compare directly.
+function localDateKey(date: Date): string {
+  return (
+    date.getFullYear() +
+    '-' +
+    String(date.getMonth() + 1).padStart(2, '0') +
+    '-' +
+    String(date.getDate()).padStart(2, '0')
+  )
+}
+
+function formatUpdatedTime(value: string | null): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 function SourceTab({
@@ -151,6 +185,8 @@ export function ImportContextTab({
   const [sourceTab, setSourceTab] = useState<'ado' | 'teams'>('ado')
   const [teamsSource, setTeamsSource] = useState<'demo' | 'graph'>('demo')
   const [meetings, setMeetings] = useState<TeamsMeeting[]>([])
+  const [meetingDateFrom, setMeetingDateFrom] = useState('')
+  const [meetingDateTo, setMeetingDateTo] = useState('')
   const [selectedMeetingId, setSelectedMeetingId] = useState('')
   const [meetingInsights, setMeetingInsights] = useState<MeetingInsights | null>(null)
   const [isLoadingMeetings, setIsLoadingMeetings] = useState(true)
@@ -158,35 +194,203 @@ export function ImportContextTab({
   const [teamsError, setTeamsError] = useState('')
   const [isGeneratingFromMeeting, setIsGeneratingFromMeeting] = useState(false)
   const [adoSource, setAdoSource] = useState<'demo' | 'ado'>('demo')
-  const [epics, setEpics] = useState<AdoTreeNode[]>([])
+  const [epicIdInput, setEpicIdInput] = useState('')
+  const [epic, setEpic] = useState<AdoTreeNode | null>(null)
   const [expandedIds, setExpandedIds] = useState<string[]>([])
   const [selectedStoryId, setSelectedStoryId] = useState('')
   const [storyDesign, setStoryDesign] = useState<StoryDesign | null>(null)
-  const [isLoadingAdo, setIsLoadingAdo] = useState(true)
+  const [isLoadingAdo, setIsLoadingAdo] = useState(false)
+  const [isRefreshingEpic, setIsRefreshingEpic] = useState(false)
+  const [epicRefreshedAt, setEpicRefreshedAt] = useState<string | null>(null)
   const [isLoadingDesign, setIsLoadingDesign] = useState(false)
   const [adoError, setAdoError] = useState('')
   const [isGeneratingFromStory, setIsGeneratingFromStory] = useState(false)
+  const [autoRefresh, setAutoRefresh] = useState<EpicRefreshSetting | null>(null)
+  const [refreshDialogOpen, setRefreshDialogOpen] = useState(false)
+  const [autoRefreshHours, setAutoRefreshHours] = useState('4')
+  const [autoRefreshError, setAutoRefreshError] = useState('')
+  const [isSavingAutoRefresh, setIsSavingAutoRefresh] = useState(false)
 
-  const loadAdoHierarchy = useCallback(async () => {
-    setIsLoadingAdo(true)
+  function collectAllIds(node: AdoTreeNode): string[] {
+    return [node.id, ...node.children.flatMap(collectAllIds)]
+  }
+
+  function countWorkItems(node: AdoTreeNode, type: AdoTreeNode['workItemType']): number {
+    return (
+      (node.workItemType === type ? 1 : 0) +
+      node.children.reduce((sum, child) => sum + countWorkItems(child, type), 0)
+    )
+  }
+
+  // Looks up one Epic by ticket number; the backend verifies the work item is
+  // an Epic and returns only its Feature -> User Story descendants.
+  async function lookupEpic(rawId: string) {
+    const id = rawId.trim()
     setAdoError('')
+    setStoryDesign(null)
+    setSelectedStoryId('')
+    setEpicRefreshedAt(null)
+    if (!/^\d+$/.test(id)) {
+      setEpic(null)
+      setExpandedIds([])
+      setAdoError('Enter a ticket number (digits only, for example 1001).')
+      return
+    }
+    setIsLoadingAdo(true)
     try {
-      const hierarchy = await fetchAdoHierarchy()
-      setAdoSource(hierarchy.source)
-      setEpics(hierarchy.epics)
-      setExpandedIds(hierarchy.epics.map((epic) => epic.id))
-    } catch (hierarchyError) {
+      const result = await fetchAdoEpic(id)
+      setAdoSource(result.source)
+      setEpic(result.epic)
+      setExpandedIds(collectAllIds(result.epic))
+      setEpicRefreshedAt(result.refreshedAt ?? new Date().toISOString())
+      // A saved auto-refresh schedule belongs to the previous Epic only.
+      if (autoRefresh && autoRefresh.epicId !== result.epic.id) {
+        await clearEpicRefreshSetting().catch(() => undefined)
+        setAutoRefresh(null)
+      }
+    } catch (lookupError) {
+      setEpic(null)
+      setExpandedIds([])
       setAdoError(
-        hierarchyError instanceof Error ? hierarchyError.message : 'Could not load ADO hierarchy',
+        lookupError instanceof Error ? lookupError.message : 'Could not load that Epic ticket',
       )
     } finally {
       setIsLoadingAdo(false)
     }
+  }
+
+  // Re-fetches the currently loaded Epic live (manual Refresh or scheduled
+  // auto-refresh), keeping the tree visible while it updates and refreshing
+  // the selected User story design if that story still exists.
+  async function refreshEpic(id: string) {
+    setIsRefreshingEpic(true)
+    setAdoError('')
+    try {
+      const result = await fetchAdoEpic(id)
+      const ids = collectAllIds(result.epic)
+      const refreshedAt = result.refreshedAt ?? new Date().toISOString()
+      setAdoSource(result.source)
+      setEpic(result.epic)
+      setExpandedIds(ids)
+      setEpicRefreshedAt(refreshedAt)
+      setAutoRefresh((previous) =>
+        previous && previous.epicId === id
+          ? { ...previous, lastRefreshedAt: refreshedAt }
+          : previous,
+      )
+      if (selectedStoryId) {
+        if (ids.includes(selectedStoryId)) {
+          await selectStory(selectedStoryId)
+        } else {
+          setSelectedStoryId('')
+          setStoryDesign(null)
+        }
+      }
+    } catch (refreshError) {
+      setAdoError(
+        refreshError instanceof Error ? refreshError.message : 'Could not refresh Epic hierarchy',
+      )
+    } finally {
+      setIsRefreshingEpic(false)
+    }
+  }
+
+  function changeEpic() {
+    setEpic(null)
+    setEpicIdInput('')
+    setExpandedIds([])
+    setSelectedStoryId('')
+    setStoryDesign(null)
+    setEpicRefreshedAt(null)
+    setAdoError('')
+    if (autoRefresh) {
+      void clearEpicRefreshSetting().catch(() => undefined)
+      setAutoRefresh(null)
+    }
+  }
+
+  function openAutoRefreshDialog() {
+    setAutoRefreshError('')
+    setAutoRefreshHours(String(autoRefresh ? autoRefresh.intervalHours : 4))
+    setRefreshDialogOpen(true)
+  }
+
+  async function handleSaveAutoRefresh() {
+    if (!epic) return
+    const hours = Number(autoRefreshHours)
+    if (!Number.isInteger(hours) || hours < 1 || hours > 168) {
+      setAutoRefreshError('Enter a whole number of hours between 1 and 168.')
+      return
+    }
+    setAutoRefreshError('')
+    setIsSavingAutoRefresh(true)
+    try {
+      const result = await saveEpicRefreshSetting(epic.id, hours)
+      setAutoRefresh(result.setting)
+      setRefreshDialogOpen(false)
+      await refreshEpic(epic.id)
+    } catch (saveError) {
+      setAutoRefreshError(
+        saveError instanceof Error ? saveError.message : 'Could not save auto-refresh schedule',
+      )
+    } finally {
+      setIsSavingAutoRefresh(false)
+    }
+  }
+
+  async function handleDisableAutoRefresh() {
+    setIsSavingAutoRefresh(true)
+    setAutoRefreshError('')
+    try {
+      await clearEpicRefreshSetting()
+      setAutoRefresh(null)
+      setRefreshDialogOpen(false)
+    } catch (disableError) {
+      setAutoRefreshError(
+        disableError instanceof Error ? disableError.message : 'Could not turn off auto-refresh',
+      )
+    } finally {
+      setIsSavingAutoRefresh(false)
+    }
+  }
+
+  // On mount, restore the FDE's saved auto-refresh schedule and load its Epic
+  // once so a returning user does not have to enter the ticket again.
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const result = await fetchEpicRefreshSetting()
+        if (cancelled) return
+        setAutoRefresh(result.setting)
+        if (result.setting) {
+          setEpicIdInput(result.setting.epicId)
+          await lookupEpic(result.setting.epicId)
+        }
+      } catch {
+        // No saved schedule (or endpoint unavailable): start with no Epic loaded.
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+    // Restore once on mount; lookupEpic closures use the initial state intentionally.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Run the scheduled refresh while the page is open. Due time is computed
+  // from the server's lastRefreshedAt, so reloads do not reset the clock.
   useEffect(() => {
-    void loadAdoHierarchy()
-  }, [loadAdoHierarchy])
+    if (!epic || !autoRefresh || autoRefresh.epicId !== epic.id) return
+    const intervalMs = autoRefresh.intervalHours * 60 * 60 * 1000
+    const last = autoRefresh.lastRefreshedAt ? Date.parse(autoRefresh.lastRefreshedAt) : 0
+    const dueIn = Math.max(1500, Math.min(last + intervalMs - Date.now(), 2_147_000_000))
+    const timer = window.setTimeout(() => {
+      void refreshEpic(epic.id)
+    }, dueIn)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [epic, autoRefresh, selectedStoryId])
 
   const loadTeamsMeetings = useCallback(async () => {
     setIsLoadingMeetings(true)
@@ -414,18 +618,31 @@ export function ImportContextTab({
     )
   }
 
+  const meetingsInRange = meetings.filter((meeting) => {
+    const start = new Date(meeting.startDateTime)
+    if (Number.isNaN(start.getTime())) return true
+    const day = localDateKey(start)
+    if (meetingDateFrom && day < meetingDateFrom) return false
+    if (meetingDateTo && day > meetingDateTo) return false
+    return true
+  })
+  const meetingDateFilterActive = Boolean(meetingDateFrom || meetingDateTo)
   const selectedMeeting = meetings.find((meeting) => meeting.id === selectedMeetingId) ?? null
 
   function refreshActiveSource() {
-    if (sourceTab === 'ado') void loadAdoHierarchy()
-    else void loadTeamsMeetings()
+    if (sourceTab === 'ado') {
+      if (epicIdInput.trim()) void lookupEpic(epicIdInput)
+    } else {
+      void loadTeamsMeetings()
+    }
   }
 
   return (
     <Box>
       <Typography sx={{ fontSize: 13, lineHeight: 1.6, color: 'text.secondary', mb: 2 }}>
-        Pick a user story or meeting, then generate a draft questionnaire from its details. The
-        draft opens in Create for review. Nothing is published automatically.
+        For Azure DevOps, enter an Epic ticket number to load its Features and User stories. Pick a
+        user story or meeting, then generate a draft questionnaire from its details. The draft opens
+        in Create for review. Nothing is published automatically.
       </Typography>
 
       <Stack
@@ -495,6 +712,107 @@ export function ImportContextTab({
 
         {sourceTab === 'ado' ? (
           <Box>
+            {!epic ? (
+              <Box
+                component="form"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void lookupEpic(epicIdInput)
+                }}
+                sx={{
+                  p: 2,
+                  borderBottom: '1px solid',
+                  borderColor: 'divider',
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 1.25,
+                  flexWrap: { xs: 'wrap', sm: 'nowrap' },
+                }}
+              >
+                <TextField
+                  label="Epic ticket number"
+                  placeholder="e.g. 1001"
+                  size="small"
+                  value={epicIdInput}
+                  onChange={(event) => setEpicIdInput(event.target.value)}
+                  helperText={
+                    adoSource === 'demo'
+                      ? 'Demo data: try Epic 1001'
+                      : 'Loaded only for the Epic you enter'
+                  }
+                  slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+                  sx={{ width: { xs: '100%', sm: 240 }, flexShrink: 0 }}
+                />
+                <Button
+                  type="submit"
+                  variant="contained"
+                  size="small"
+                  startIcon={
+                    isLoadingAdo ? <CircularProgress size={14} color="inherit" /> : <SearchIcon />
+                  }
+                  disabled={isLoadingAdo}
+                  sx={{ minHeight: 40 }}
+                >
+                  {isLoadingAdo ? 'Checking…' : 'Load Epic'}
+                </Button>
+                <Typography
+                  sx={{
+                    pt: 1.1,
+                    flexGrow: 1,
+                    minWidth: 180,
+                    fontSize: 12,
+                    lineHeight: 1.6,
+                    color: 'text.secondary',
+                  }}
+                >
+                  We verify the ticket is an Epic, then pull only its Features and User stories from
+                  Azure DevOps.
+                </Typography>
+              </Box>
+            ) : (
+              <Box
+                sx={{
+                  px: 2,
+                  py: 1.5,
+                  borderBottom: '1px solid',
+                  borderColor: 'divider',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 1.5,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
+                  <Stamp label={'Epic #' + epic.id} color="primary.main" solid />
+                  <Typography
+                    noWrap
+                    sx={{
+                      fontSize: 12.5,
+                      color: 'text.secondary',
+                      maxWidth: { xs: '100%', sm: 360 },
+                    }}
+                  >
+                    {epic.title}
+                  </Typography>
+                </Stack>
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
+                >
+                  {autoRefresh && autoRefresh.epicId === epic.id ? (
+                    <Stamp
+                      label={'Auto-refresh every ' + autoRefresh.intervalHours + 'h'}
+                      color="success.main"
+                    />
+                  ) : null}
+                  <Button size="small" variant="text" onClick={changeEpic}>
+                    Change Epic
+                  </Button>
+                </Stack>
+              </Box>
+            )}
             {adoError ? (
               <Alert severity="error" sx={{ m: 2 }}>
                 {adoError}
@@ -517,27 +835,77 @@ export function ImportContextTab({
               >
                 <Stack
                   direction="row"
-                  sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 2, mb: 1.25 }}
+                  sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 1.25 }}
                 >
-                  <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
-                    Work item hierarchy
-                  </Typography>
-                  <MonoLabel sx={{ fontSize: 9 }}>
-                    {isLoadingAdo ? '…' : epics.length + ' epics'}
-                  </MonoLabel>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Epic hierarchy</Typography>
+                    <MonoLabel sx={{ display: 'block', mt: 0.35, fontSize: 9 }}>
+                      {isLoadingAdo
+                        ? '…'
+                        : epic
+                          ? countWorkItems(epic, 'Feature') +
+                            ' features · ' +
+                            countWorkItems(epic, 'User Story') +
+                            ' stories' +
+                            (epicRefreshedAt
+                              ? ' · updated ' + formatUpdatedTime(epicRefreshedAt)
+                              : '')
+                          : 'No Epic loaded'}
+                    </MonoLabel>
+                  </Box>
+                  {epic ? (
+                    <Stack
+                      direction="row"
+                      spacing={0.5}
+                      sx={{ alignItems: 'center', flexShrink: 0 }}
+                    >
+                      <IconButton
+                        aria-label="Refresh Epic hierarchy"
+                        title="Refresh Epic hierarchy"
+                        size="small"
+                        onClick={() => void refreshEpic(epic.id)}
+                        disabled={isRefreshingEpic || isLoadingAdo}
+                      >
+                        {isRefreshingEpic ? (
+                          <CircularProgress size={16} />
+                        ) : (
+                          <RefreshIcon sx={{ fontSize: 18 }} />
+                        )}
+                      </IconButton>
+                      <IconButton
+                        aria-label="Auto-refresh settings"
+                        title={
+                          autoRefresh && autoRefresh.epicId === epic.id
+                            ? 'Auto-refresh: every ' + autoRefresh.intervalHours + ' hours'
+                            : 'Auto-refresh settings'
+                        }
+                        size="small"
+                        onClick={openAutoRefreshDialog}
+                        sx={{
+                          color:
+                            autoRefresh && autoRefresh.epicId === epic.id
+                              ? colors.spruce
+                              : undefined,
+                        }}
+                      >
+                        <ScheduleIcon sx={{ fontSize: 18 }} />
+                      </IconButton>
+                    </Stack>
+                  ) : null}
                 </Stack>
                 {isLoadingAdo ? (
                   <Box sx={{ py: 2 }}>
-                    <MonoLabel>Loading hierarchy…</MonoLabel>
+                    <MonoLabel>Loading Epic…</MonoLabel>
                   </Box>
-                ) : epics.length === 0 ? (
-                  <Typography sx={{ py: 2, fontSize: 12.5, color: 'text.secondary' }}>
-                    No epics found yet.
+                ) : !epic ? (
+                  <Typography
+                    sx={{ py: 2, fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}
+                  >
+                    Enter an Epic ticket number above and click Load Epic to see its Features and
+                    User stories.
                   </Typography>
                 ) : (
-                  <Box sx={{ display: 'grid', gap: 0.25 }}>
-                    {epics.map((epic) => renderTreeNode(epic, 0))}
-                  </Box>
+                  <Box sx={{ display: 'grid', gap: 0.25 }}>{renderTreeNode(epic, 0)}</Box>
                 )}
                 <Typography
                   sx={{
@@ -854,9 +1222,69 @@ export function ImportContextTab({
                     Recent scheduled meetings
                   </Typography>
                   <MonoLabel sx={{ fontSize: 9 }}>
-                    {isLoadingMeetings ? '…' : meetings.length + ' found'}
+                    {isLoadingMeetings
+                      ? '…'
+                      : meetingDateFilterActive
+                        ? meetingsInRange.length + ' of ' + meetings.length + ' found'
+                        : meetings.length + ' found'}
                   </MonoLabel>
                 </Stack>
+                <Box
+                  sx={{
+                    p: 1.5,
+                    mb: 1.25,
+                    borderRadius: '6px',
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    bgcolor: colors.surfaceSubtle,
+                  }}
+                >
+                  <MonoLabel sx={{ fontSize: 9, display: 'block', mb: 1 }}>
+                    Filter by meeting date
+                  </MonoLabel>
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
+                  >
+                    <TextField
+                      label="From"
+                      type="date"
+                      size="small"
+                      value={meetingDateFrom}
+                      onChange={(event) => setMeetingDateFrom(event.target.value)}
+                      slotProps={{
+                        inputLabel: { shrink: true },
+                        htmlInput: { max: meetingDateTo || undefined },
+                      }}
+                      sx={{ flex: '1 1 120px', minWidth: 120 }}
+                    />
+                    <TextField
+                      label="To"
+                      type="date"
+                      size="small"
+                      value={meetingDateTo}
+                      onChange={(event) => setMeetingDateTo(event.target.value)}
+                      slotProps={{
+                        inputLabel: { shrink: true },
+                        htmlInput: { min: meetingDateFrom || undefined },
+                      }}
+                      sx={{ flex: '1 1 120px', minWidth: 120 }}
+                    />
+                    {meetingDateFilterActive ? (
+                      <Button
+                        size="small"
+                        variant="text"
+                        onClick={() => {
+                          setMeetingDateFrom('')
+                          setMeetingDateTo('')
+                        }}
+                      >
+                        Clear
+                      </Button>
+                    ) : null}
+                  </Stack>
+                </Box>
                 {isLoadingMeetings ? (
                   <Box sx={{ py: 2 }}>
                     <MonoLabel>Loading meetings…</MonoLabel>
@@ -865,9 +1293,26 @@ export function ImportContextTab({
                   <Typography sx={{ py: 2, fontSize: 12.5, color: 'text.secondary' }}>
                     No recent Teams meetings found.
                   </Typography>
+                ) : meetingsInRange.length === 0 ? (
+                  <Box sx={{ py: 2 }}>
+                    <Typography sx={{ fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}>
+                      No meetings in this date range.
+                    </Typography>
+                    <Button
+                      size="small"
+                      variant="text"
+                      sx={{ mt: 0.5, ml: -1 }}
+                      onClick={() => {
+                        setMeetingDateFrom('')
+                        setMeetingDateTo('')
+                      }}
+                    >
+                      Clear date filter
+                    </Button>
+                  </Box>
                 ) : (
                   <Stack spacing={0.5}>
-                    {meetings.map((meeting) => {
+                    {meetingsInRange.map((meeting) => {
                       const parts = meetingDateParts(meeting.startDateTime)
                       const isSelected = selectedMeetingId === meeting.id
                       return (
@@ -1315,6 +1760,98 @@ export function ImportContextTab({
           </Box>
         )}
       </Panel>
+
+      <Dialog
+        open={refreshDialogOpen}
+        onClose={() => setRefreshDialogOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 600 }}>Auto-refresh Epic hierarchy</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 13.5, lineHeight: 1.7, color: 'text.secondary' }}>
+            Automatically re-fetch this Epic’s Features and User stories from Azure DevOps while
+            this page is open. The schedule is saved to your account.
+          </Typography>
+          <Stack spacing={1.5} sx={{ mt: 2 }}>
+            <Box>
+              <MonoLabel sx={{ fontSize: 9.5, display: 'block', mb: 0.75 }}>Quick pick</MonoLabel>
+              <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', gap: 0.75 }}>
+                {[1, 2, 4, 6, 12, 24].map((hours) => (
+                  <Button
+                    key={hours}
+                    type="button"
+                    size="small"
+                    variant={autoRefreshHours === String(hours) ? 'contained' : 'outlined'}
+                    onClick={() => {
+                      setAutoRefreshHours(String(hours))
+                      setAutoRefreshError('')
+                    }}
+                    sx={{ minWidth: 48 }}
+                  >
+                    {hours}h
+                  </Button>
+                ))}
+              </Stack>
+            </Box>
+            <TextField
+              label="Refresh every (hours)"
+              type="number"
+              size="small"
+              value={autoRefreshHours}
+              onChange={(event) => {
+                setAutoRefreshHours(event.target.value)
+                setAutoRefreshError('')
+              }}
+              slotProps={{ htmlInput: { min: 1, max: 168, step: 1 } }}
+              helperText="Whole number from 1 to 168 hours."
+            />
+            {autoRefreshError ? <Alert severity="error">{autoRefreshError}</Alert> : null}
+            {autoRefresh && autoRefresh.epicId === epic?.id ? (
+              <Typography sx={{ fontSize: 12, lineHeight: 1.6, color: 'text.secondary' }}>
+                Currently every {autoRefresh.intervalHours} hours
+                {autoRefresh.lastRefreshedAt
+                  ? ' · last refreshed ' + formatUpdatedTime(autoRefresh.lastRefreshedAt)
+                  : ''}
+                .
+              </Typography>
+            ) : null}
+          </Stack>
+        </DialogContent>
+        <DialogActions
+          sx={{
+            px: 3,
+            pb: 2.5,
+            justifyContent: 'space-between',
+            gap: 1,
+            flexWrap: 'wrap',
+          }}
+        >
+          <Box>
+            {autoRefresh && autoRefresh.epicId === epic?.id ? (
+              <Button
+                color="error"
+                onClick={() => void handleDisableAutoRefresh()}
+                disabled={isSavingAutoRefresh}
+              >
+                Turn off
+              </Button>
+            ) : null}
+          </Box>
+          <Stack direction="row" spacing={1}>
+            <Button onClick={() => setRefreshDialogOpen(false)} disabled={isSavingAutoRefresh}>
+              Cancel
+            </Button>
+            <Button
+              variant="contained"
+              onClick={() => void handleSaveAutoRefresh()}
+              disabled={isSavingAutoRefresh}
+            >
+              {isSavingAutoRefresh ? 'Saving…' : 'Save schedule'}
+            </Button>
+          </Stack>
+        </DialogActions>
+      </Dialog>
     </Box>
   )
 }

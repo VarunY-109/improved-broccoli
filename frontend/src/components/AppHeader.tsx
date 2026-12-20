@@ -66,30 +66,19 @@ export function AppHeader() {
           bgcolor: colors.surface,
           backgroundImage: 'none',
           color: colors.ink,
-          borderBottom: '1.5px solid',
-          borderColor: colors.ink,
+          borderBottom: '1px solid',
+          borderColor: colors.borderSoft,
           zIndex: (theme) => theme.zIndex.appBar,
-          '&::before': {
-            content: '""',
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            top: 0,
-            height: 4,
-            background:
-              'linear-gradient(90deg, var(--es-spruce) 0%, var(--es-brand) 48%, var(--es-lime) 100%)',
-          },
         }}
       >
         <Toolbar
           disableGutters
           sx={{
-            maxWidth: 1240,
+            maxWidth: 1280,
             width: '100%',
             mx: 'auto',
             px: { xs: 2, md: 4 },
-            minHeight: { xs: 60, md: 66 },
-            pt: 0.5,
+            minHeight: { xs: 56, md: 60 },
             gap: { xs: 1.5, md: 2.5 },
           }}
         >
@@ -98,14 +87,14 @@ export function AppHeader() {
             spacing={1.25}
             sx={{ alignItems: 'center', flexGrow: 1, minWidth: 0 }}
           >
-            <SignalMark size={34} />
+            <SignalMark size={30} />
             <Box sx={{ minWidth: 0 }}>
               <Typography
                 sx={{
                   fontFamily: fonts.display,
-                  fontSize: 23,
-                  fontWeight: 800,
-                  lineHeight: 1,
+                  fontSize: 19,
+                  fontWeight: 700,
+                  lineHeight: 1.1,
                   letterSpacing: '-0.02em',
                   color: colors.ink,
                 }}
@@ -116,9 +105,9 @@ export function AppHeader() {
                 sx={{
                   display: { xs: 'none', sm: 'block' },
                   fontSize: 8.5,
-                  letterSpacing: '0.12em',
+                  letterSpacing: '0.1em',
                   color: 'text.secondary',
-                  mt: 0.35,
+                  mt: 0.2,
                 }}
               >
                 Private expert research
@@ -129,8 +118,8 @@ export function AppHeader() {
               aria-hidden
               sx={{
                 display: { xs: 'none', lg: 'block' },
-                width: '1.5px',
-                height: 26,
+                width: '1px',
+                height: 24,
                 bgcolor: colors.borderSoft,
                 mx: 0.5,
               }}
@@ -143,16 +132,16 @@ export function AppHeader() {
             >
               <Box
                 sx={{
-                  px: 1.1,
-                  py: 0.3,
-                  borderRadius: '999px',
-                  bgcolor: colors.lime,
-                  color: '#141024',
-                  border: '1.5px solid ' + colors.ink,
-                  fontFamily: fonts.mono,
-                  fontSize: 10,
-                  fontWeight: 700,
-                  letterSpacing: '0.06em',
+                  px: 1,
+                  py: 0.25,
+                  borderRadius: '6px',
+                  bgcolor: colors.spruceSoft,
+                  color: colors.spruceDark,
+                  border: '1px solid ' + colors.borderSoft,
+                  fontFamily: fonts.sans,
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  letterSpacing: '0.04em',
                   textTransform: 'uppercase',
                   flexShrink: 0,
                 }}
@@ -184,13 +173,13 @@ export function AppHeader() {
               onClick={handleLogout}
               sx={{
                 color: 'text.secondary',
-                border: '1.5px solid',
-                borderColor: colors.border,
+                border: '1px solid',
+                borderColor: colors.borderSoft,
                 bgcolor: colors.surface,
                 '&:hover': {
                   color: colors.ink,
-                  bgcolor: colors.limeSoft,
-                  borderColor: colors.ink,
+                  bgcolor: colors.surfaceTint,
+                  borderColor: colors.border,
                 },
               }}
             >
@@ -205,12 +194,12 @@ export function AppHeader() {
             >
               <Avatar
                 sx={{
-                  width: 36,
-                  height: 36,
-                  bgcolor: colors.brand,
-                  color: '#141024',
+                  width: 34,
+                  height: 34,
+                  bgcolor: colors.spruceSoft,
+                  color: colors.spruceDark,
                   fontSize: 12,
-                  fontWeight: 700,
+                  fontWeight: 600,
                 }}
               >
                 {getInitials(user.name)}
@@ -227,7 +216,7 @@ export function AppHeader() {
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{
-          paper: { sx: { minWidth: 300, maxWidth: 340, mt: 1.25, borderRadius: '16px' } },
+          paper: { sx: { minWidth: 300, maxWidth: 340, mt: 1, borderRadius: '10px' } },
         }}
       >
         <Box sx={{ px: 2, py: 1.75 }}>
@@ -244,12 +233,12 @@ export function AppHeader() {
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mt: 1.5 }}>
             <Avatar
               sx={{
-                width: 46,
-                height: 46,
-                bgcolor: colors.brand,
-                color: '#141024',
+                width: 44,
+                height: 44,
+                bgcolor: colors.spruceSoft,
+                color: colors.spruceDark,
                 fontSize: 14,
-                fontWeight: 700,
+                fontWeight: 600,
               }}
             >
               {getInitials(user.name)}
@@ -308,9 +297,9 @@ export function AppHeader() {
         <DialogTitle
           sx={{
             fontFamily: fonts.display,
-            fontWeight: 800,
-            fontSize: 24,
-            borderBottom: '1.5px solid ' + colors.borderSoft,
+            fontWeight: 600,
+            fontSize: 19,
+            borderBottom: '1px solid ' + colors.borderSoft,
           }}
         >
           About ExpertSignal

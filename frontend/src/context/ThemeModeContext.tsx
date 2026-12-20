@@ -39,7 +39,7 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
     }
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', mode === 'dark' ? '#101416' : '#f8f9fa')
+      ?.setAttribute('content', mode === 'dark' ? '#0b1118' : '#f4f6f9')
   }, [mode])
 
   const toggleMode = useCallback(() => {

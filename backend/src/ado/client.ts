@@ -21,6 +21,7 @@ function projectBasePath(): string {
 async function adoFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = Buffer.from(':' + config.ado.pat).toString('base64')
   return fetch(config.ado.baseUrl + path, {
+    signal: AbortSignal.timeout(20_000),
     ...init,
     headers: {
       Authorization: 'Basic ' + token,
@@ -256,6 +257,109 @@ async function getStoryDesignFromAdo(id: string): Promise<StoryDesign | null> {
 export async function getHierarchy(): Promise<{ source: 'demo' | 'ado'; epics: AdoTreeNode[] }> {
   if (!isAdoConfigured()) return { source: 'demo', epics: getDemoHierarchy() }
   return { source: 'ado', epics: await listHierarchyFromAdo() }
+}
+
+export type EpicLookupResult =
+  | { status: 'found'; source: 'demo' | 'ado'; epic: AdoTreeNode }
+  | { status: 'not-found' }
+  | { status: 'not-epic'; workItemType: string; title: string }
+
+function findNodeInTree(nodes: AdoTreeNode[], id: string): AdoTreeNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node
+    const child = findNodeInTree(node.children, id)
+    if (child) return child
+  }
+  return null
+}
+
+function childIdsFromRelations(item: AdoWorkItem): string[] {
+  return (item.relations ?? [])
+    .filter((relation) => relation.rel === 'System.LinkTypes.Hierarchy-Forward')
+    .map((relation) => relation.url.match(/workItems\/(\d+)$/)?.[1])
+    .filter((id): id is string => Boolean(id))
+}
+
+async function fetchWorkItemById(id: string): Promise<AdoWorkItem | null> {
+  const response = await adoFetch(
+    projectBasePath() +
+      '/_apis/wit/workitems/' +
+      encodeURIComponent(id) +
+      '?$expand=relations&api-version=' +
+      config.ado.apiVersion,
+  )
+  const json = (await response.json().catch(() => null)) as
+    (AdoWorkItem & { message?: string }) | null
+  if (response.status === 404) return null
+  if (!response.ok) {
+    throw new HttpError(
+      502,
+      'ADO request failed (' +
+        response.status +
+        '): ' +
+        (json?.message ?? 'work item lookup failed'),
+    )
+  }
+  return json
+}
+
+async function fetchWorkItemsByIds(ids: string[]): Promise<AdoWorkItem[]> {
+  const items: AdoWorkItem[] = []
+  for (let index = 0; index < ids.length; index += 200) {
+    const chunk = ids.slice(index, index + 200)
+    const batch = await adoJson<{ value?: AdoWorkItem[] }>(
+      projectBasePath() +
+        '/_apis/wit/workitems?ids=' +
+        chunk.join(',') +
+        '&$expand=relations&api-version=' +
+        config.ado.apiVersion,
+    )
+    items.push(...(batch.value ?? []))
+  }
+  return items
+}
+
+async function lookupEpicFromAdo(epicId: string): Promise<EpicLookupResult> {
+  const epicItem = await fetchWorkItemById(epicId)
+  if (!epicItem) return { status: 'not-found' }
+  const workItemType = fieldText(epicItem, 'System.WorkItemType')
+  if (workItemType !== 'Epic') {
+    return {
+      status: 'not-epic',
+      workItemType: workItemType || 'Unknown',
+      title: fieldText(epicItem, 'System.Title') || 'Untitled',
+    }
+  }
+  // Walk only this Epic's descendants (Features then User Stories/Bugs) from
+  // its Hierarchy-Forward relations, instead of querying the whole ADO board.
+  const allItems: AdoWorkItem[] = [epicItem]
+  const seen = new Set<string>([String(epicItem.id)])
+  let frontier: AdoWorkItem[] = [epicItem]
+  for (let depth = 0; depth < 4 && frontier.length > 0; depth++) {
+    const nextIds = [...new Set(frontier.flatMap(childIdsFromRelations))].filter(
+      (id) => !seen.has(id),
+    )
+    if (nextIds.length === 0) break
+    nextIds.forEach((id) => seen.add(id))
+    const children = await fetchWorkItemsByIds(nextIds)
+    allItems.push(...children)
+    frontier = children
+  }
+  const epic = buildTree(allItems).find((node) => node.id === epicId)
+  if (!epic) return { status: 'not-found' }
+  return { status: 'found', source: 'ado', epic }
+}
+
+export async function lookupEpicHierarchy(epicId: string): Promise<EpicLookupResult> {
+  if (!isAdoConfigured()) {
+    const node = findNodeInTree(getDemoHierarchy(), epicId)
+    if (!node) return { status: 'not-found' }
+    if (node.workItemType !== 'Epic') {
+      return { status: 'not-epic', workItemType: node.workItemType, title: node.title }
+    }
+    return { status: 'found', source: 'demo', epic: node }
+  }
+  return lookupEpicFromAdo(epicId)
 }
 
 export async function getStoryDesign(id: string): Promise<StoryDesign | null> {

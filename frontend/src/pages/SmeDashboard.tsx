@@ -20,14 +20,21 @@ import {
 } from '@mui/material'
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AppHeader } from '../components/AppHeader'
 import { EASE_OUT, MOTION_FAST_MS, MOTION_STANDARD_MS } from '../components/Reveal'
 import { EmptyState, MonoLabel, PageFooter, PageHeader, Panel, Stamp } from '../components/ui'
-import { VoiceInterviewDialog } from '../components/VoiceInterviewDialog'
+import { VoiceSignal } from '../components/VoiceSignal'
 import { useAuth } from '../context/AuthContext'
-import { fetchAssessments, submitAssessment } from '../lib/api'
-import { colors, fonts } from '../theme'
+import {
+  fetchAssessmentDraft,
+  fetchAssessments,
+  resetAssessmentProgress,
+  saveAssessmentDraft,
+  submitAssessment,
+} from '../lib/api'
+import { colors, fonts, shadows } from '../theme'
 import type { AiToolExperience, Assessment } from '../types'
 
 const likertLabels = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree']
@@ -39,6 +46,7 @@ function pad(value: number): string {
 
 export function SmeDashboard() {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const [assessments, setAssessments] = useState<Assessment[]>([])
   const [listFilter, setListFilter] = useState<'todo' | 'done'>('todo')
   const [selectedId, setSelectedId] = useState('')
@@ -55,7 +63,12 @@ export function SmeDashboard() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [receiptTitle, setReceiptTitle] = useState('')
-  const [isVoiceOpen, setIsVoiceOpen] = useState(false)
+  const [draftHydratedFor, setDraftHydratedFor] = useState<string | null>(null)
+  const [draftNotice, setDraftNotice] = useState<{
+    severity: 'info' | 'warning'
+    text: string
+  } | null>(null)
+  const [isResetting, setIsResetting] = useState(false)
 
   const loadAssessments = useCallback(async () => {
     setIsLoading(true)
@@ -93,12 +106,114 @@ export function SmeDashboard() {
   const visibleAssessments = listFilter === 'todo' ? todoAssessments : doneAssessments
   const nextOpen = todoAssessments.find((assessment) => assessment.id !== selectedId)
   const progressPercent = Math.round((answeredCount / Math.max(1, totalQuestions)) * 100)
+  const hasDraftProgress =
+    answeredCount > 0 || Object.values(rationales).some((text) => text.trim().length > 0)
+
+  // Restore a same-day typed draft when a questionnaire is opened; drafts from
+  // previous days come back as expired and the sheet starts fresh.
+  useEffect(() => {
+    if (!selected || selected.submittedByMe || receiptTitle) {
+      setDraftHydratedFor(null)
+      return
+    }
+    let cancelled = false
+    setDraftHydratedFor(null)
+    setDraftNotice(null)
+    void (async () => {
+      try {
+        const result = await fetchAssessmentDraft(selected.id)
+        if (cancelled) return
+        if (result.draft) {
+          setAnswers(result.draft.answers)
+          setRationales(result.draft.rationales)
+          setActiveQuestionIndex(result.draft.currentIndex)
+          setYearsExperience(result.draft.yearsExperience)
+          setAiToolExperience(result.draft.aiToolExperience)
+          setDraftNotice({ severity: 'info', text: 'Resumed where you left off earlier today.' })
+        } else {
+          setAnswers({})
+          setRationales({})
+          setActiveQuestionIndex(0)
+          setYearsExperience(user?.yearsExperience ? String(user.yearsExperience) : '')
+          setAiToolExperience(user?.aiToolExperience ?? 'basic')
+          if (result.expired) {
+            setDraftNotice({
+              severity: 'warning',
+              text: 'Your unfinished draft was from a previous day and has been discarded. Starting fresh with the latest questions.',
+            })
+          }
+        }
+      } catch {
+        if (cancelled) return
+        setAnswers({})
+        setRationales({})
+        setActiveQuestionIndex(0)
+      } finally {
+        if (!cancelled) setDraftHydratedFor(selected.id)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+    // Restore whenever the selected questionnaire changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, receiptTitle])
+
+  // Autosave typed progress (debounced) so a refresh or same-day return resumes.
+  useEffect(() => {
+    if (!selected || selected.submittedByMe || receiptTitle) return
+    if (draftHydratedFor !== selected.id) return
+    const timer = window.setTimeout(() => {
+      void saveAssessmentDraft(selected.id, {
+        currentIndex: activeQuestionIndex,
+        answers,
+        rationales,
+        yearsExperience,
+        aiToolExperience,
+      }).catch(() => undefined)
+    }, 500)
+    return () => window.clearTimeout(timer)
+  }, [
+    selected,
+    draftHydratedFor,
+    activeQuestionIndex,
+    answers,
+    rationales,
+    yearsExperience,
+    aiToolExperience,
+    receiptTitle,
+  ])
 
   function selectAssessment(id: string) {
     setSelectedId(id)
     setActiveQuestionIndex(0)
     setError('')
     setReceiptTitle('')
+    setDraftHydratedFor(null)
+    setDraftNotice(null)
+  }
+
+  async function handleStartOver() {
+    if (!selected || isResetting) return
+    setIsResetting(true)
+    setError('')
+    try {
+      await resetAssessmentProgress(selected.id)
+      setAnswers({})
+      setRationales({})
+      setActiveQuestionIndex(0)
+      setYearsExperience(user?.yearsExperience ? String(user.yearsExperience) : '')
+      setAiToolExperience(user?.aiToolExperience ?? 'basic')
+      setDraftNotice({ severity: 'info', text: 'Started over with a clean sheet.' })
+    } catch (resetError) {
+      setError(
+        resetError instanceof Error
+          ? resetError.message
+          : 'Could not start over. Please try again.',
+      )
+    } finally {
+      setIsResetting(false)
+    }
   }
 
   function answerQuestion(questionId: string, value: string) {
@@ -156,6 +271,7 @@ export function SmeDashboard() {
   }
 
   function openVoiceMode() {
+    if (!selected || selected.submittedByMe) return
     const numericYears = Number(yearsExperience)
     if (!Number.isInteger(numericYears) || numericYears < 0 || numericYears > 60) {
       setError(
@@ -167,7 +283,14 @@ export function SmeDashboard() {
       return
     }
     setError('')
-    setIsVoiceOpen(true)
+    navigate(
+      '/sme/voice/' +
+        selected.id +
+        '?years=' +
+        encodeURIComponent(String(numericYears)) +
+        '&ai=' +
+        encodeURIComponent(aiToolExperience),
+    )
   }
 
   function renderOptions() {
@@ -362,6 +485,116 @@ export function SmeDashboard() {
           }
         />
 
+        {selected && !selected.submittedByMe ? (
+          <Box
+            component="section"
+            aria-label="Voice interview"
+            sx={{
+              mt: 3,
+              p: { xs: 2.5, md: 3 },
+              borderRadius: '12px',
+              border: '1px solid ' + colors.borderSoft,
+              bgcolor: colors.surface,
+              boxShadow: shadows.card,
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 300px' },
+              gap: { xs: 2.5, md: 3 },
+              alignItems: 'center',
+            }}
+          >
+            <Box sx={{ minWidth: 0 }}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1.25 }}>
+                <Box
+                  sx={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: '6px',
+                    bgcolor: colors.spruceSoft,
+                    color: colors.spruceDark,
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <MicIcon sx={{ fontSize: 16 }} />
+                </Box>
+                <MonoLabel color="primary.main" sx={{ fontSize: 10 }}>
+                  Voice interview
+                </MonoLabel>
+              </Stack>
+              <Typography
+                component="h2"
+                sx={{
+                  fontFamily: fonts.display,
+                  fontSize: { xs: 23, md: 27 },
+                  fontWeight: 600,
+                  lineHeight: 1.2,
+                  letterSpacing: '-0.02em',
+                  color: colors.ink,
+                }}
+              >
+                Talk it through.
+              </Typography>
+              <Typography
+                sx={{
+                  mt: 1,
+                  maxWidth: '58ch',
+                  fontSize: 13.5,
+                  lineHeight: 1.65,
+                  color: 'text.secondary',
+                }}
+              >
+                Answer “{selected.title}” by voice — one question at a time, about five minutes.
+                Every answer is confirmed before it is recorded, and you can type instead anytime.
+              </Typography>
+              <Stack
+                direction="row"
+                spacing={1.25}
+                sx={{ mt: 2, alignItems: 'center', flexWrap: 'wrap', gap: 1.25 }}
+              >
+                <Button
+                  type="button"
+                  variant="contained"
+                  startIcon={<MicIcon />}
+                  onClick={openVoiceMode}
+                  sx={{ minHeight: 44, px: 2.5, fontSize: 14 }}
+                >
+                  Answer by voice
+                </Button>
+                <Button
+                  type="button"
+                  variant="outlined"
+                  onClick={() =>
+                    document
+                      .getElementById('sme-typed-sheet')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  sx={{ minHeight: 44 }}
+                >
+                  Type instead
+                </Button>
+                <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
+                  Private · no audio stored
+                </Typography>
+              </Stack>
+            </Box>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                p: { xs: 1.5, md: 2 },
+                borderRadius: '8px',
+                border: '1px solid',
+                borderColor: colors.borderSoft,
+                bgcolor: colors.surfaceSubtle,
+              }}
+            >
+              <VoiceSignal listening />
+            </Box>
+          </Box>
+        ) : null}
+
         <Box
           sx={{
             mt: 3,
@@ -537,7 +770,7 @@ export function SmeDashboard() {
               </Alert>
             ) : null}
 
-            <Panel ticks>
+            <Panel ticks id="sme-typed-sheet" sx={{ scrollMarginTop: 96 }}>
               {!selected ? (
                 receiptTitle ? (
                   <Box sx={{ p: { xs: 3, md: 4.5 } }}>
@@ -562,10 +795,10 @@ export function SmeDashboard() {
                           component="h2"
                           sx={{
                             fontFamily: fonts.display,
-                            fontSize: { xs: 28, md: 34 },
-                            fontWeight: 800,
-                            lineHeight: 1.1,
-                            letterSpacing: '-0.015em',
+                            fontSize: { xs: 22, md: 26 },
+                            fontWeight: 600,
+                            lineHeight: 1.2,
+                            letterSpacing: '-0.02em',
                           }}
                         >
                           Response submitted.
@@ -636,11 +869,11 @@ export function SmeDashboard() {
                           component="h2"
                           sx={{
                             fontFamily: fonts.display,
-                            fontSize: { xs: 27, md: 34 },
-                            fontWeight: 800,
-                            lineHeight: 1.12,
-                            letterSpacing: '-0.015em',
-                            mt: 1,
+                            fontSize: { xs: 22, md: 26 },
+                            fontWeight: 600,
+                            lineHeight: 1.2,
+                            letterSpacing: '-0.02em',
+                            mt: 0.75,
                             color: colors.ink,
                           }}
                         >
@@ -658,15 +891,33 @@ export function SmeDashboard() {
                           {selected.description}
                         </Typography>
                       </Box>
-                      <Button
-                        type="button"
-                        variant="outlined"
-                        startIcon={<MicIcon />}
-                        onClick={openVoiceMode}
-                        sx={{ flexShrink: 0, minHeight: 42 }}
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        sx={{ flexShrink: 0, alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
                       >
-                        Answer by voice
-                      </Button>
+                        <Button
+                          type="button"
+                          variant="outlined"
+                          startIcon={<MicIcon />}
+                          onClick={openVoiceMode}
+                          sx={{ minHeight: 42 }}
+                        >
+                          Answer by voice
+                        </Button>
+                        {hasDraftProgress ? (
+                          <Button
+                            type="button"
+                            variant="text"
+                            color="warning"
+                            onClick={() => void handleStartOver()}
+                            disabled={isResetting}
+                            sx={{ minHeight: 42 }}
+                          >
+                            {isResetting ? 'Resetting…' : 'Start over'}
+                          </Button>
+                        ) : null}
+                      </Stack>
                     </Stack>
 
                     <Stack
@@ -678,6 +929,20 @@ export function SmeDashboard() {
                       <Stamp label="About 5 min" />
                       <Stamp label="Private · one submission" />
                     </Stack>
+
+                    {draftNotice ? (
+                      <Alert
+                        severity={draftNotice.severity}
+                        sx={{ mt: 2 }}
+                        action={
+                          <Button size="small" color="inherit" onClick={() => setDraftNotice(null)}>
+                            Dismiss
+                          </Button>
+                        }
+                      >
+                        {draftNotice.text}
+                      </Alert>
+                    ) : null}
 
                     <Box sx={{ mt: 2.5 }}>
                       <Stack
@@ -828,12 +1093,12 @@ export function SmeDashboard() {
                             component="h3"
                             sx={{
                               fontFamily: fonts.display,
-                              fontSize: { xs: 23, md: 29 },
-                              fontWeight: 700,
-                              lineHeight: 1.2,
-                              letterSpacing: '-0.01em',
-                              mt: 1.25,
-                              maxWidth: '36ch',
+                              fontSize: { xs: 19, md: 23 },
+                              fontWeight: 600,
+                              lineHeight: 1.3,
+                              letterSpacing: '-0.015em',
+                              mt: 1,
+                              maxWidth: '38ch',
                               color: colors.ink,
                             }}
                           >
@@ -963,30 +1228,6 @@ export function SmeDashboard() {
       </Box>
 
       <PageFooter note="SME responses stay private. Views are compared as groups, never as a leaderboard." />
-
-      <VoiceInterviewDialog
-        open={isVoiceOpen}
-        assessment={selected ?? null}
-        yearsExperience={Number(yearsExperience) || 0}
-        aiToolExperience={aiToolExperience}
-        onClose={() => setIsVoiceOpen(false)}
-        onAnswersUpdate={(draftAnswers) =>
-          setAnswers((current) => {
-            const next = { ...current }
-            for (const [questionId, value] of Object.entries(draftAnswers)) {
-              next[questionId] = String(value)
-            }
-            return next
-          })
-        }
-        onSubmitted={() => {
-          setIsVoiceOpen(false)
-          setAnswers({})
-          setRationales({})
-          setReceiptTitle(selected?.title ?? 'Your questionnaire')
-          void loadAssessments().then(() => setSelectedId(''))
-        }}
-      />
     </Box>
   )
 }

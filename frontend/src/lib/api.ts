@@ -1,16 +1,23 @@
 import type {
+  AdoEpicResponse,
   AdoHierarchyResponse,
   Assessment,
+  AssessmentDraft,
   AssessmentSummary,
   CreateAssessmentInput,
   CreateVoiceSessionResponse,
+  EpicRefreshSetting,
   GeneratedQuestionnaireDraft,
+  VoiceSessionDetailResponse,
+  VoiceSessionSummary,
   MeetingInsights,
   TeamsMeeting,
   StoryDesign,
   PublicUser,
   Role,
 } from '../types'
+
+import { localDayKey } from './day'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000'
 export const TOKEN_STORAGE_KEY = 'expert-signal-token'
@@ -77,12 +84,39 @@ export async function createAssessment(input: CreateAssessmentInput): Promise<As
   return data.assessment
 }
 
+export async function fetchAssessmentDraft(
+  id: string,
+): Promise<{ draft: AssessmentDraft | null; expired: boolean }> {
+  return request('/api/assessments/' + id + '/draft?dayKey=' + encodeURIComponent(localDayKey()))
+}
+
+export async function saveAssessmentDraft(
+  id: string,
+  draft: {
+    currentIndex: number
+    answers: Record<string, string>
+    rationales: Record<string, string>
+    yearsExperience: string
+    aiToolExperience: PublicUser['aiToolExperience']
+  },
+): Promise<void> {
+  await request('/api/assessments/' + id + '/draft', {
+    method: 'PUT',
+    body: JSON.stringify({ ...draft, dayKey: localDayKey() }),
+  })
+}
+
+export async function resetAssessmentProgress(id: string): Promise<void> {
+  await request('/api/assessments/' + id + '/draft', { method: 'DELETE' })
+}
+
 export async function submitAssessment(
   id: string,
   input: {
     yearsExperience: number
     aiToolExperience: PublicUser['aiToolExperience']
     answers: Record<string, string | number>
+    rationales?: Record<string, string>
   },
 ): Promise<void> {
   await request('/api/assessments/' + id + '/submit', {
@@ -113,6 +147,30 @@ export async function fetchAdoHierarchy(): Promise<AdoHierarchyResponse> {
   return request<AdoHierarchyResponse>('/api/ado/hierarchy')
 }
 
+export async function fetchAdoEpic(id: string): Promise<AdoEpicResponse> {
+  return request<AdoEpicResponse>('/api/ado/epics/' + encodeURIComponent(id))
+}
+
+export async function fetchEpicRefreshSetting(): Promise<{
+  setting: EpicRefreshSetting | null
+}> {
+  return request('/api/ado/epic-refresh')
+}
+
+export async function saveEpicRefreshSetting(
+  epicId: string,
+  intervalHours: number,
+): Promise<{ setting: EpicRefreshSetting }> {
+  return request('/api/ado/epic-refresh', {
+    method: 'PUT',
+    body: JSON.stringify({ epicId, intervalHours }),
+  })
+}
+
+export async function clearEpicRefreshSetting(): Promise<void> {
+  await request('/api/ado/epic-refresh', { method: 'DELETE' })
+}
+
 export async function fetchStoryDesign(id: string): Promise<StoryDesign> {
   const data = await request<{ design: StoryDesign }>('/api/ado/stories/' + id + '/design')
   return data.design
@@ -137,13 +195,43 @@ export async function createVoiceSession(
 ): Promise<CreateVoiceSessionResponse> {
   return request('/api/voice/sessions', {
     method: 'POST',
-    body: JSON.stringify({ assessmentId, yearsExperience, aiToolExperience }),
+    body: JSON.stringify({
+      assessmentId,
+      yearsExperience,
+      aiToolExperience,
+      dayKey: localDayKey(),
+    }),
   })
 }
 
-export function voiceWebSocketUrl(ticket: string): string {
+export function voiceWebSocketUrl(ticket: string, mode: 'voice' | 'text' = 'voice'): string {
   const apiBase = API_BASE_URL.replace(/^http/, 'ws')
-  return apiBase + '/api/voice/live?ticket=' + encodeURIComponent(ticket)
+  return (
+    apiBase +
+    '/api/voice/live?ticket=' +
+    encodeURIComponent(ticket) +
+    '&mode=' +
+    encodeURIComponent(mode)
+  )
+}
+
+export async function fetchVoiceSessions(): Promise<{ sessions: VoiceSessionSummary[] }> {
+  return request('/api/voice/sessions')
+}
+
+export async function fetchVoiceSession(id: string): Promise<VoiceSessionDetailResponse> {
+  return request('/api/voice/sessions/' + encodeURIComponent(id))
+}
+
+export async function renameVoiceSession(id: string, title: string): Promise<void> {
+  await request('/api/voice/sessions/' + encodeURIComponent(id), {
+    method: 'PATCH',
+    body: JSON.stringify({ title }),
+  })
+}
+
+export async function deleteVoiceSession(id: string): Promise<void> {
+  await request('/api/voice/sessions/' + encodeURIComponent(id), { method: 'DELETE' })
 }
 
 export async function fetchTeamsMeetings(): Promise<{

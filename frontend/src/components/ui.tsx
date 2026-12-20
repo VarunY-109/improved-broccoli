@@ -1,7 +1,7 @@
 import { Box, CircularProgress, Stack, Typography } from '@mui/material'
 import type { SxProps, Theme } from '@mui/material/styles'
 import type { ReactNode } from 'react'
-import { aiGradient, colors, fonts, shadows } from '../theme'
+import { colors, fonts, shadows } from '../theme'
 
 type Sx = SxProps<Theme> | undefined
 
@@ -27,8 +27,8 @@ export function MonoLabel({
           display: 'inline-block',
           fontFamily: fonts.mono,
           fontSize: 10.5,
-          fontWeight: 600,
-          letterSpacing: '0.08em',
+          fontWeight: 500,
+          letterSpacing: '0.06em',
           lineHeight: 1.5,
           textTransform: 'uppercase',
           color,
@@ -49,24 +49,15 @@ export function SignalMark({ size = 32 }: { size?: number }) {
       aria-hidden
       sx={{ width: size, height: size, display: 'block', flexShrink: 0 }}
     >
-      <rect
-        x="1"
-        y="1"
-        width="30"
-        height="30"
-        rx="9"
-        fill={colors.spruce}
-        stroke={colors.ink}
-        strokeWidth="2"
-      />
+      <rect x="1" y="1" width="30" height="30" rx="7" fill={colors.spruce} />
       <path
-        d="M6.5 20.5c4.75 0 4.75-9 9.5-9s4.75 9 9.5 9"
+        d="M7 19.5c4.5 0 4.5-7 9-7s4.5 7 9 7"
         fill="none"
         stroke="#ffffff"
-        strokeWidth="2.4"
+        strokeWidth="2.2"
         strokeLinecap="round"
       />
-      <circle cx="25.5" cy="7" r="3" fill={colors.lime} stroke={colors.ink} strokeWidth="1.6" />
+      <circle cx="23.5" cy="10.5" r="2" fill="#bfdbfe" />
     </Box>
   )
 }
@@ -102,7 +93,7 @@ export function SignalTrace({
       viewBox="0 0 320 60"
       preserveAspectRatio="none"
       aria-hidden
-      sx={mergeSx({ width: '100%', height, display: 'block', color, opacity: 0.6 }, sx)}
+      sx={mergeSx({ width: '100%', height, display: 'block', color, opacity: 0.45 }, sx)}
     >
       <line
         x1="0"
@@ -110,14 +101,14 @@ export function SignalTrace({
         x2="320"
         y2="30"
         stroke="currentColor"
-        strokeOpacity="0.2"
+        strokeOpacity="0.18"
         strokeDasharray="2 6"
       />
       <path
         d={tracePath(seed)}
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="1.6"
         vectorEffect="non-scaling-stroke"
         strokeLinejoin="round"
       />
@@ -147,22 +138,22 @@ export function Stamp({
           alignItems: 'center',
           justifyContent: 'center',
           minHeight: 22,
-          px: 1.1,
-          py: 0.25,
-          border: '1.5px solid',
-          borderColor: solid ? colors.ink : colors.border,
-          bgcolor: solid ? color : colors.surface,
+          px: 1,
+          py: 0.2,
+          border: '1px solid',
+          borderColor: solid ? 'transparent' : colors.borderSoft,
+          bgcolor: solid ? color : colors.surfaceSubtle,
           color: solid
             ? color === colors.lime
-              ? '#141024'
+              ? '#0f172a'
               : '#ffffff'
             : color === 'text.primary'
               ? colors.slate
               : color,
-          fontFamily: fonts.mono,
+          fontFamily: fonts.sans,
           fontSize: 10.5,
           fontWeight: 600,
-          letterSpacing: '0.02em',
+          letterSpacing: '0.01em',
           lineHeight: 1.4,
           borderRadius: '999px',
           transform: rotate ? 'rotate(' + rotate + 'deg)' : 'none',
@@ -199,23 +190,22 @@ export function SectionHeading({
         spacing={2}
         sx={{ alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5 }}
       >
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
+        <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
           <Box
             aria-hidden
             sx={{
-              minWidth: 32,
-              height: 28,
-              px: 0.9,
+              minWidth: 28,
+              height: 24,
+              px: 0.75,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              borderRadius: '8px',
-              bgcolor: colors.lime,
-              color: '#141024',
-              border: '1.5px solid ' + colors.ink,
+              borderRadius: '6px',
+              bgcolor: colors.spruceSoft,
+              color: colors.spruceDark,
               fontFamily: fonts.mono,
-              fontSize: 11,
-              fontWeight: 700,
+              fontSize: 10.5,
+              fontWeight: 600,
               letterSpacing: '0.02em',
               flexShrink: 0,
             }}
@@ -223,17 +213,17 @@ export function SectionHeading({
             {index}
           </Box>
           <Box sx={{ minWidth: 0 }}>
-            <MonoLabel color="primary.dark" sx={{ fontSize: 10.5 }}>
+            <MonoLabel color="primary.main" sx={{ fontSize: 10 }}>
               {eyebrow}
             </MonoLabel>
             <Typography
               component="h2"
               sx={{
                 fontFamily: fonts.display,
-                fontSize: { xs: 24, md: 28 },
-                fontWeight: 700,
-                lineHeight: 1.15,
-                letterSpacing: '-0.015em',
+                fontSize: { xs: 20, md: 23 },
+                fontWeight: 600,
+                lineHeight: 1.25,
+                letterSpacing: '-0.02em',
                 color: colors.ink,
                 mt: 0.25,
               }}
@@ -283,98 +273,50 @@ export function PageHeader({
   return (
     <Box
       sx={{
-        position: 'relative',
-        overflow: 'hidden',
-        borderRadius: '22px',
-        border: '1.5px solid ' + colors.ink,
-        boxShadow: '6px 6px 0 0 ' + colors.shadow,
-        px: { xs: 2.5, md: 4 },
-        py: { xs: 3, md: 3.75 },
-        background: 'linear-gradient(118deg, #1b1430 0%, #3b22b8 48%, #ff5a1f 128%)',
-        color: '#fff9ee',
+        borderRadius: '12px',
+        border: '1px solid ' + colors.borderSoft,
+        boxShadow: shadows.card,
+        bgcolor: colors.surface,
+        px: { xs: 2.5, md: 3.5 },
+        py: { xs: 2.5, md: 3 },
       }}
     >
       <Box
-        aria-hidden
         sx={{
-          position: 'absolute',
-          inset: 0,
-          backgroundImage: 'radial-gradient(rgba(255,255,255,0.22) 1px, transparent 1.2px)',
-          backgroundSize: '18px 18px',
-          opacity: 0.55,
-          pointerEvents: 'none',
-        }}
-      />
-      <Box
-        aria-hidden
-        sx={{
-          position: 'absolute',
-          width: 260,
-          height: 260,
-          borderRadius: '50%',
-          right: -60,
-          top: -110,
-          background: 'radial-gradient(circle, rgba(181,227,43,0.6) 0%, rgba(181,227,43,0) 70%)',
-          pointerEvents: 'none',
-        }}
-      />
-      <Box
-        aria-hidden
-        sx={{
-          position: 'absolute',
-          width: 180,
-          height: 180,
-          borderRadius: '50%',
-          left: '42%',
-          bottom: -120,
-          background: 'radial-gradient(circle, rgba(255,90,31,0.5) 0%, rgba(255,90,31,0) 70%)',
-          pointerEvents: 'none',
-        }}
-      />
-      <Box
-        sx={{
-          position: 'relative',
           display: 'flex',
           flexDirection: { xs: 'column', sm: 'row' },
-          alignItems: { xs: 'flex-start', sm: 'flex-end' },
+          alignItems: { xs: 'flex-start', sm: 'center' },
           justifyContent: 'space-between',
-          gap: { xs: 2.5, sm: 3 },
-          flexWrap: 'wrap',
+          gap: 2,
         }}
       >
         <Box sx={{ minWidth: 0, maxWidth: 720 }}>
           {eyebrow ? (
-            <Box
+            <Typography
               component="span"
               sx={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                px: 1.25,
-                py: 0.45,
-                mb: 1.75,
-                borderRadius: '999px',
-                bgcolor: colors.lime,
-                color: '#141024',
-                border: '1.5px solid #1b1430',
+                display: 'inline-block',
+                mb: 1,
                 fontFamily: fonts.mono,
                 fontSize: 10,
-                fontWeight: 700,
+                fontWeight: 500,
                 letterSpacing: '0.08em',
                 textTransform: 'uppercase',
+                color: colors.spruceDark,
               }}
             >
               {eyebrow}
-            </Box>
+            </Typography>
           ) : null}
           <Typography
             component="h1"
             sx={{
               fontFamily: fonts.display,
-              fontSize: { xs: 36, md: 50 },
-              fontWeight: 800,
-              lineHeight: 1.02,
-              letterSpacing: '-0.02em',
-              color: '#fff9ee',
+              fontSize: { xs: 26, md: 32 },
+              fontWeight: 600,
+              lineHeight: 1.15,
+              letterSpacing: '-0.025em',
+              color: colors.ink,
             }}
           >
             {title}
@@ -382,42 +324,18 @@ export function PageHeader({
           {description ? (
             <Typography
               sx={{
-                mt: 1.5,
-                fontSize: { xs: 13.5, md: 15 },
+                mt: 1,
+                fontSize: { xs: 13.5, md: 14.5 },
                 lineHeight: 1.6,
-                color: 'rgba(255,249,238,0.84)',
-                maxWidth: '62ch',
+                color: 'text.secondary',
+                maxWidth: '64ch',
               }}
             >
               {description}
             </Typography>
           ) : null}
         </Box>
-        {actions ? (
-          <Box
-            sx={{
-              flexShrink: 0,
-              '& .MuiButton-contained': {
-                bgcolor: colors.lime,
-                color: '#141024',
-                border: '1.5px solid #1b1430',
-                boxShadow: '3px 3px 0 0 #1b1430',
-                '&:hover': { bgcolor: '#c9f04a', color: '#141024' },
-              },
-              '& .MuiButton-outlined': {
-                border: '1.5px solid rgba(255,249,238,0.7)',
-                color: '#fff9ee',
-                bgcolor: 'transparent',
-                '&:hover': {
-                  bgcolor: 'rgba(255,255,255,0.12)',
-                  borderColor: '#fff9ee',
-                },
-              },
-            }}
-          >
-            {actions}
-          </Box>
-        ) : null}
+        {actions ? <Box sx={{ flexShrink: 0 }}>{actions}</Box> : null}
       </Box>
     </Box>
   )
@@ -442,8 +360,8 @@ export function Panel({
           top: 0,
           left: 0,
           right: 0,
-          height: 5,
-          background: aiGradient,
+          height: 2,
+          background: colors.spruce,
           pointerEvents: 'none',
           zIndex: 1,
         },
@@ -456,9 +374,9 @@ export function Panel({
         {
           position: 'relative',
           bgcolor: 'background.paper',
-          border: '1.5px solid',
-          borderColor: colors.ink,
-          borderRadius: '16px',
+          border: '1px solid',
+          borderColor: colors.borderSoft,
+          borderRadius: '10px',
           boxShadow: shadows.card,
           overflow: 'hidden',
           ...accentSx,
@@ -491,23 +409,25 @@ export function EmptyState({
         component="h3"
         sx={{
           fontFamily: fonts.display,
-          fontSize: { xs: 23, md: 28 },
-          fontWeight: 700,
-          lineHeight: 1.15,
+          fontSize: { xs: 19, md: 22 },
+          fontWeight: 600,
+          lineHeight: 1.25,
           letterSpacing: '-0.015em',
           mt: 1,
           color: colors.ink,
-          maxWidth: '26ch',
+          maxWidth: '28ch',
         }}
       >
         {title}
       </Typography>
-      <Box sx={{ mt: 1.25, color: 'text.secondary' }}>{children}</Box>
+      <Box sx={{ mt: 1.25, color: 'text.secondary', fontSize: 13.5, lineHeight: 1.65 }}>
+        {children}
+      </Box>
       <SignalTrace
         seed={traceSeed}
-        height={30}
-        color={colors.brand}
-        sx={{ mt: 2.5, maxWidth: 320, opacity: 0.45 }}
+        height={28}
+        color={colors.spruce}
+        sx={{ mt: 2.5, maxWidth: 300, opacity: 0.3 }}
       />
     </Box>
   )
@@ -530,21 +450,21 @@ export function LoadingSheet({ label }: { label: string }) {
           spacing={1.25}
           sx={{ alignItems: 'center', justifyContent: 'center' }}
         >
-          <SignalMark size={38} />
+          <SignalMark size={34} />
           <Box sx={{ textAlign: 'left' }}>
             <Typography
               sx={{
                 fontFamily: fonts.display,
-                fontSize: 24,
-                fontWeight: 800,
-                lineHeight: 1.05,
+                fontSize: 21,
+                fontWeight: 700,
+                lineHeight: 1.1,
                 letterSpacing: '-0.02em',
                 color: colors.ink,
               }}
             >
               Expert<span style={{ color: colors.spruce }}>Signal</span>
             </Typography>
-            <MonoLabel sx={{ fontSize: 9, letterSpacing: '0.1em' }}>
+            <MonoLabel sx={{ fontSize: 8.5, letterSpacing: '0.1em' }}>
               Private expert research
             </MonoLabel>
           </Box>
@@ -569,9 +489,9 @@ export function Metric({ label, value }: { label: string; value: string }) {
       <Typography
         sx={{
           fontFamily: fonts.display,
-          fontSize: 22,
-          fontWeight: 700,
-          lineHeight: 1.15,
+          fontSize: 20,
+          fontWeight: 600,
+          lineHeight: 1.2,
           mt: 0.25,
           color: colors.ink,
         }}
@@ -590,38 +510,32 @@ export function PageFooter({ note }: { note?: string }) {
     <Box
       component="footer"
       sx={{
-        bgcolor: colors.surfaceSubtle,
-        borderTop: '1.5px solid ' + colors.ink,
+        bgcolor: colors.surface,
+        borderTop: '1px solid ' + colors.borderSoft,
         mt: { xs: 7, md: 10 },
       }}
     >
       <Box
         sx={{
-          height: 5,
-          background: aiGradient,
-        }}
-      />
-      <Box
-        sx={{
           maxWidth: 1240,
           mx: 'auto',
           px: { xs: 2.5, md: 4 },
-          py: { xs: 3.5, md: 4.5 },
+          py: { xs: 3, md: 4 },
           display: 'flex',
           flexWrap: 'wrap',
           gap: 2.5,
-          alignItems: 'flex-start',
+          alignItems: 'center',
           justifyContent: 'space-between',
         }}
       >
         <Box>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <SignalMark size={28} />
+            <SignalMark size={24} />
             <Typography
               sx={{
                 fontFamily: fonts.display,
-                fontSize: 19,
-                fontWeight: 800,
+                fontSize: 16,
+                fontWeight: 700,
                 lineHeight: 1,
                 color: colors.ink,
               }}
@@ -631,10 +545,10 @@ export function PageFooter({ note }: { note?: string }) {
           </Stack>
           <Typography
             sx={{
-              mt: 1.25,
+              mt: 1,
               maxWidth: 520,
               fontSize: 12,
-              lineHeight: 1.7,
+              lineHeight: 1.65,
               color: 'text.secondary',
             }}
           >
@@ -642,8 +556,8 @@ export function PageFooter({ note }: { note?: string }) {
               'Private expert interviews. Segmented by experience, never ranked by seniority.'}
           </Typography>
         </Box>
-        <Stack spacing={0.4} sx={{ alignItems: { xs: 'flex-start', md: 'flex-end' } }}>
-          <MonoLabel sx={{ fontSize: 9.5, color: 'text.disabled' }}>
+        <Stack spacing={0.3} sx={{ alignItems: { xs: 'flex-start', md: 'flex-end' } }}>
+          <MonoLabel sx={{ fontSize: 9, color: 'text.disabled' }}>
             FDE and SME views stay separate
           </MonoLabel>
           <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>

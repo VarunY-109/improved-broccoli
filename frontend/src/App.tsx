@@ -6,6 +6,7 @@ import { dashboardPathForRole } from './lib/api'
 import { FdeDashboard } from './pages/FdeDashboard'
 import { LoginPage } from './pages/LoginPage'
 import { SmeDashboard } from './pages/SmeDashboard'
+import { VoiceSessionPage } from './pages/VoiceSessionPage'
 
 function RootRedirect() {
   const { user, isLoading } = useAuth()
@@ -31,6 +32,14 @@ export function App() {
         element={
           <ProtectedRoute allowedRole="sme">
             <SmeDashboard />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sme/voice/:assessmentId"
+        element={
+          <ProtectedRoute allowedRole="sme">
+            <VoiceSessionPage />
           </ProtectedRoute>
         }
       />

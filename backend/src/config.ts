@@ -5,11 +5,28 @@ import path from 'node:path'
 dotenv.config({ path: path.resolve(__dirname, '../../.env') })
 dotenv.config({ path: path.resolve(__dirname, '../.env') })
 
+// Fail fast in production: a missing/short secret would silently fall back to
+// the well-known dev default below, letting anyone forge tokens in Azure.
+const jwtSecret = process.env.JWT_SECRET ?? 'project1-dev-secret-change-me-in-production'
+if (process.env.NODE_ENV === 'production') {
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    throw new Error('JWT_SECRET must be set (32+ characters) when NODE_ENV=production')
+  }
+}
+
 export const config = {
   port: Number(process.env.PORT ?? 4000),
-  jwtSecret: process.env.JWT_SECRET ?? 'project1-dev-secret-change-me-in-production',
+  jwtSecret,
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
-  databasePath: process.env.DATABASE_PATH ?? path.resolve(__dirname, '../data/project1.sqlite'),
+  // Azure Database for PostgreSQL in production; local Postgres by default.
+  databaseUrl:
+    process.env.DATABASE_URL ??
+    'postgres://expert_signal:expert_signal_dev@localhost:5432/expert_signal',
+  databaseSsl: process.env.DATABASE_SSL === 'true',
+  // Optional: when set, shared state (voice tickets, rate limits, caches) lives
+  // in Redis so replicas are interchangeable. Unset falls back to in-memory
+  // state for single-instance local development.
+  redisUrl: process.env.REDIS_URL ?? '',
   ado: {
     baseUrl: (process.env.ADO_BASE_URL ?? 'https://dev.azure.com').replace(/\/$/, ''),
     organization: process.env.ADO_ORGANIZATION ?? '',
@@ -32,6 +49,6 @@ export const config = {
   openRouter: {
     apiKey: process.env.OPENROUTER_API_KEY ?? '',
     baseUrl: (process.env.OPENROUTER_BASE_URL ?? 'https://openrouter.ai/api/v1').replace(/\/$/, ''),
-    model: process.env.OPENROUTER_MODEL ?? 'meta/muse-ember-1.1:free',
+    model: process.env.OPENROUTER_MODEL ?? 'meta/muse-ember-1.1',
   },
 }

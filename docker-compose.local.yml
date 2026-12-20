@@ -1,0 +1,38 @@
+# Local infrastructure only — the apps themselves run on the host:
+#   backend:  npm run dev   (backend/, uses backend/.env)
+#   frontend: npm run dev   (frontend/)
+# Start data services:  docker compose -f docker-compose.local.yml up -d
+# In Azure these become Azure Database for PostgreSQL + Azure Cache for Redis,
+# and only the two app containers (UI + backend) run on Container Apps.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: expert_signal
+      POSTGRES_PASSWORD: expert_signal_dev
+      POSTGRES_DB: expert_signal
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U expert_signal -d expert_signal"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
+  redisdata:

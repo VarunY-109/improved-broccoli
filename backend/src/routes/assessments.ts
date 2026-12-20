@@ -3,12 +3,17 @@ import { z } from 'zod'
 import { requireAuth, requireRole } from '../auth'
 import { HttpError } from '../errors'
 import {
+  clearAssessmentProgress,
   createAssessment,
   createSubmission,
   getAssessmentById,
+  getAssessmentDraft,
   hasSubmission,
   listAssessmentsForUser,
   listSubmissions,
+  listVoiceEvidenceQuotes,
+  listVoicePerspectives,
+  saveAssessmentDraft,
 } from '../store'
 import type { Assessment, Question, Submission } from '../types'
 
@@ -45,19 +50,25 @@ const submitSchema = z.object({
   yearsExperience: z.number().int().min(0).max(60),
   aiToolExperience: z.enum(['none', 'basic', 'regular', 'advanced']),
   answers: z.record(z.string(), z.union([z.string(), z.number()])),
+  // Optional free-text "why" per question id; trimmed and empties dropped on submit.
+  rationales: z.record(z.string(), z.string().trim().max(1000)).optional().default({}),
 })
 
 export const assessmentsRouter = Router()
 
 assessmentsRouter.use(requireAuth)
 
-assessmentsRouter.get('/', (req, res) => {
-  res.json({ assessments: listAssessmentsForUser(req.user!) })
+assessmentsRouter.get('/', async (req, res, next) => {
+  try {
+    res.json({ assessments: await listAssessmentsForUser(req.user!) })
+  } catch (error) {
+    next(error)
+  }
 })
 
-assessmentsRouter.get('/:id', (req, res, next) => {
+assessmentsRouter.get('/:id', async (req, res, next) => {
   try {
-    const assessment = getAssessmentById(req.params.id)
+    const assessment = await getAssessmentById(req.params.id)
     if (!assessment || (req.user!.role === 'sme' && assessment.status !== 'published')) {
       throw new HttpError(404, 'Assessment not found')
     }
@@ -67,10 +78,10 @@ assessmentsRouter.get('/:id', (req, res, next) => {
   }
 })
 
-assessmentsRouter.post('/', requireRole('fde'), (req, res, next) => {
+assessmentsRouter.post('/', requireRole('fde'), async (req, res, next) => {
   try {
     const input = createAssessmentSchema.parse(req.body)
-    const assessment = createAssessment(input, req.user!.id)
+    const assessment = await createAssessment(input, req.user!.id)
     res.status(201).json({ assessment })
   } catch (error) {
     next(error)
@@ -98,24 +109,35 @@ function validateAnswers(assessment: Assessment, answers: Record<string, string 
   }
 }
 
-assessmentsRouter.post('/:id/submit', requireRole('sme'), (req, res, next) => {
+assessmentsRouter.post('/:id/submit', requireRole('sme'), async (req, res, next) => {
   try {
     const input = submitSchema.parse(req.body)
-    const assessment = getAssessmentById(req.params.id)
+    const assessment = await getAssessmentById(req.params.id)
     if (!assessment || assessment.status !== 'published') {
       throw new HttpError(404, 'Published assessment not found')
     }
-    if (hasSubmission(assessment.id, req.user!.id)) {
+    if (await hasSubmission(assessment.id, req.user!.id)) {
       throw new HttpError(409, 'You have already submitted this questionnaire')
     }
     validateAnswers(assessment, input.answers)
-    const submission = createSubmission({
+    const questionIds = new Set(assessment.questions.map((question) => question.id))
+    const rationales: Record<string, string> = {}
+    for (const [questionId, text] of Object.entries(input.rationales)) {
+      if (!questionIds.has(questionId)) {
+        throw new HttpError(400, 'Rationale given for an unknown question')
+      }
+      const trimmed = text.trim()
+      if (trimmed) rationales[questionId] = trimmed
+    }
+    const submission = await createSubmission({
       assessmentId: assessment.id,
       smeId: req.user!.id,
       yearsExperience: input.yearsExperience,
       aiToolExperience: input.aiToolExperience,
       answers: input.answers,
+      rationales,
     })
+    await clearAssessmentProgress(assessment.id, req.user!.id)
     res.status(201).json({ submission })
   } catch (error) {
     next(error)
@@ -136,6 +158,7 @@ interface QuestionSummary {
   distribution: { label: string; count: number }[]
   average: number | null
   agreePercent: number | null
+  rationales: string[]
   segments: {
     byExperience: SegmentSummary[]
     byAiExperience: SegmentSummary[]
@@ -145,7 +168,7 @@ interface QuestionSummary {
 function summarizeQuestionBase(
   question: Question,
   submissions: Submission[],
-): Omit<QuestionSummary, 'segments'> {
+): Omit<QuestionSummary, 'segments' | 'rationales'> {
   const values = submissions
     .map((submission) => submission.answers[question.id])
     .filter((value) => value !== undefined)
@@ -195,6 +218,9 @@ function summarizeWithSegments(question: Question, submissions: Submission[]): Q
   }
   return {
     ...base,
+    rationales: submissions
+      .map((submission) => submission.rationales[question.id]?.trim())
+      .filter((text): text is string => Boolean(text)),
     segments: {
       byExperience: [
         segment(
@@ -220,17 +246,145 @@ function summarizeWithSegments(question: Question, submissions: Submission[]): Q
   }
 }
 
-assessmentsRouter.get('/:id/summary', requireRole('fde'), (req, res, next) => {
+const dayKeySchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+
+const draftBodySchema = z.object({
+  dayKey: dayKeySchema,
+  currentIndex: z.number().int().min(0).max(200),
+  answers: z.record(z.string(), z.string()).default({}),
+  rationales: z.record(z.string(), z.string().max(1000)).default({}),
+  yearsExperience: z.string().trim().max(10).default(''),
+  aiToolExperience: z.enum(['none', 'basic', 'regular', 'advanced']).default('basic'),
+})
+
+// Same-day typed draft. A draft from a previous local calendar day is expired
+// and discarded so the SME starts fresh on the latest question set.
+assessmentsRouter.get('/:id/draft', requireRole('sme'), async (req, res, next) => {
   try {
-    const assessment = getAssessmentById(req.params.id)
+    const parsedDay = dayKeySchema.safeParse(req.query.dayKey)
+    if (!parsedDay.success) {
+      throw new HttpError(400, 'dayKey query (YYYY-MM-DD) is required')
+    }
+    const assessment = await getAssessmentById(req.params.id)
+    if (!assessment || assessment.status !== 'published') {
+      throw new HttpError(404, 'Published assessment not found')
+    }
+    const draft = await getAssessmentDraft(assessment.id, req.user!.id)
+    if (!draft) {
+      res.json({ draft: null, expired: false })
+      return
+    }
+    if (draft.dayKey !== parsedDay.data) {
+      await clearAssessmentProgress(assessment.id, req.user!.id)
+      res.json({ draft: null, expired: true })
+      return
+    }
+    const questionIds = new Set(assessment.questions.map((question) => question.id))
+    const answers: Record<string, string> = {}
+    const rationales: Record<string, string> = {}
+    for (const [questionId, value] of Object.entries(draft.answers)) {
+      if (questionIds.has(questionId)) answers[questionId] = value
+    }
+    for (const [questionId, value] of Object.entries(draft.rationales)) {
+      if (questionIds.has(questionId)) rationales[questionId] = value
+    }
+    res.json({
+      draft: {
+        currentIndex: Math.min(
+          Math.max(0, draft.currentIndex),
+          Math.max(0, assessment.questions.length - 1),
+        ),
+        answers,
+        rationales,
+        yearsExperience: draft.yearsExperience,
+        aiToolExperience: draft.aiToolExperience,
+        updatedAt: draft.updatedAt,
+      },
+      expired: false,
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+assessmentsRouter.put('/:id/draft', requireRole('sme'), async (req, res, next) => {
+  try {
+    const input = draftBodySchema.parse(req.body)
+    const assessment = await getAssessmentById(req.params.id)
+    if (!assessment || assessment.status !== 'published') {
+      throw new HttpError(404, 'Published assessment not found')
+    }
+    if (await hasSubmission(assessment.id, req.user!.id)) {
+      await clearAssessmentProgress(assessment.id, req.user!.id)
+      throw new HttpError(409, 'You have already submitted this questionnaire')
+    }
+    const questionIds = new Set(assessment.questions.map((question) => question.id))
+    const answers: Record<string, string> = {}
+    const rationales: Record<string, string> = {}
+    for (const [questionId, value] of Object.entries(input.answers)) {
+      if (questionIds.has(questionId)) answers[questionId] = value
+    }
+    for (const [questionId, value] of Object.entries(input.rationales)) {
+      if (questionIds.has(questionId) && value.trim()) rationales[questionId] = value
+    }
+    await saveAssessmentDraft({
+      assessmentId: assessment.id,
+      smeId: req.user!.id,
+      dayKey: input.dayKey,
+      currentIndex: Math.min(input.currentIndex, Math.max(0, assessment.questions.length - 1)),
+      answers,
+      rationales,
+      yearsExperience: input.yearsExperience,
+      aiToolExperience: input.aiToolExperience,
+    })
+    res.json({ ok: true })
+  } catch (error) {
+    next(error)
+  }
+})
+
+// Start over: clears the typed draft and discards active/paused voice progress.
+assessmentsRouter.delete('/:id/draft', requireRole('sme'), async (req, res, next) => {
+  try {
+    await clearAssessmentProgress(req.params.id, req.user!.id)
+    res.json({ ok: true })
+  } catch (error) {
+    next(error)
+  }
+})
+
+assessmentsRouter.get('/:id/summary', requireRole('fde'), async (req, res, next) => {
+  try {
+    const assessment = await getAssessmentById(req.params.id)
     if (!assessment) throw new HttpError(404, 'Assessment not found')
-    const submissions = listSubmissions(assessment.id)
+    const submissions = await listSubmissions(assessment.id)
+    const perspectives = await listVoicePerspectives(assessment.id)
+    const perspectivesByQuestion = new Map<string, typeof perspectives>()
+    for (const perspective of perspectives) {
+      const list = perspectivesByQuestion.get(perspective.questionId) ?? []
+      list.push(perspective)
+      perspectivesByQuestion.set(perspective.questionId, list)
+    }
     res.json({
       assessment,
       totalSubmissions: submissions.length,
-      questions: assessment.questions.map((question) =>
-        summarizeWithSegments(question, submissions),
-      ),
+      questions: assessment.questions.map((question) => ({
+        ...summarizeWithSegments(question, submissions),
+        // Anonymous post-debate notes from voice interviews; never expose sme/session ids.
+        perspectives: (perspectivesByQuestion.get(question.id) ?? []).map((perspective) => ({
+          counterpoint: perspective.counterpoint,
+          responseSummary: perspective.responseSummary,
+          stance: perspective.stance,
+          conditions: perspective.conditions,
+          initialValue: perspective.initialValue,
+          postValue: perspective.postValue,
+          createdAt: perspective.createdAt,
+        })),
+      })),
+      voiceEvidence: await listVoiceEvidenceQuotes(assessment.id),
       submissionsByExperience: submissions.map((submission) => ({
         yearsExperience: submission.yearsExperience,
         aiToolExperience: submission.aiToolExperience,

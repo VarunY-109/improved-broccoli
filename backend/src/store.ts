@@ -1,19 +1,25 @@
 import bcrypt from 'bcryptjs'
 import crypto from 'node:crypto'
-import { db } from './db'
+import type { PoolClient } from 'pg'
+import { pool, withTransaction } from './db'
 import type {
   AiToolExperience,
   AnswerValue,
   Assessment,
+  AssessmentDraft,
   AssessmentStatus,
   AssessmentSummaryItem,
+  EpicRefreshSetting,
   PublicUser,
   Question,
   QuestionType,
   Role,
   StoredUser,
   Submission,
+  VoicePerspective,
+  PerspectiveStance,
   VoiceSession,
+  VoiceSessionSummary,
   VoiceTranscriptEntry,
 } from './types'
 
@@ -45,9 +51,11 @@ interface AssessmentRow {
 
 interface QuestionRow {
   id: string
+  assessment_id: string
   type: QuestionType
   text: string
   options_json: string
+  sort_order: number
 }
 
 export interface CreateQuestionInput {
@@ -94,30 +102,36 @@ export function toPublicUser(user: StoredUser): PublicUser {
   }
 }
 
-export function findUserByEmail(email: string): StoredUser | undefined {
-  const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase()) as
-    UserRow | undefined
-  return row ? toStoredUser(row) : undefined
+export async function findUserByEmail(email: string): Promise<StoredUser | undefined> {
+  const { rows } = await pool.query<UserRow>('SELECT * FROM users WHERE email = $1', [
+    email.toLowerCase(),
+  ])
+  return rows[0] ? toStoredUser(rows[0]) : undefined
 }
 
-export function findUserById(id: string): StoredUser | undefined {
-  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined
-  return row ? toStoredUser(row) : undefined
+export async function findUserById(id: string): Promise<StoredUser | undefined> {
+  const { rows } = await pool.query<UserRow>('SELECT * FROM users WHERE id = $1', [id])
+  return rows[0] ? toStoredUser(rows[0]) : undefined
 }
 
-function listQuestions(assessmentId: string): Question[] {
-  const rows = db
-    .prepare('SELECT * FROM questions WHERE assessment_id = ? ORDER BY sort_order ASC')
-    .all(assessmentId) as QuestionRow[]
-  return rows.map((row) => ({
+async function listQuestions(assessmentId: string): Promise<Question[]> {
+  const { rows } = await pool.query<QuestionRow>(
+    'SELECT * FROM questions WHERE assessment_id = $1 ORDER BY sort_order ASC',
+    [assessmentId],
+  )
+  return rows.map(toQuestion)
+}
+
+function toQuestion(row: QuestionRow): Question {
+  return {
     id: row.id,
     type: row.type,
     text: row.text,
     options: JSON.parse(row.options_json) as string[],
-  }))
+  }
 }
 
-function toAssessment(row: AssessmentRow): Assessment {
+function toAssessment(row: AssessmentRow, questions: Question[]): Assessment {
   return {
     id: row.id,
     title: row.title,
@@ -130,156 +144,255 @@ function toAssessment(row: AssessmentRow): Assessment {
     teamsMeetingId: row.teams_meeting_id,
     teamsMeetingTitle: row.teams_meeting_title,
     teamsSource: row.teams_source,
-    questions: listQuestions(row.id),
+    questions,
     createdAt: row.created_at,
   }
 }
 
-function withMeta(assessment: Assessment, smeId?: string): AssessmentSummaryItem {
-  const submissionRow = db
-    .prepare('SELECT COUNT(*) AS c FROM submissions WHERE assessment_id = ?')
-    .get(assessment.id) as { c: number }
-  const submittedRow = smeId
-    ? db
-        .prepare('SELECT id FROM submissions WHERE assessment_id = ? AND sme_id = ?')
-        .get(assessment.id, smeId)
-    : undefined
+export async function listAssessmentsForUser(user: PublicUser): Promise<AssessmentSummaryItem[]> {
+  const { rows } = await pool.query<AssessmentRow & { submission_count: number }>(
+    `SELECT a.*, COALESCE(c.cnt, 0)::int AS submission_count
+     FROM assessments a
+     LEFT JOIN (
+       SELECT assessment_id, COUNT(*) AS cnt FROM submissions GROUP BY assessment_id
+     ) c ON c.assessment_id = a.id
+     WHERE ($1 = 'fde' OR a.status = 'published')
+     ORDER BY a.created_at DESC`,
+    [user.role],
+  )
+  if (rows.length === 0) return []
+
+  const { rows: questionRows } = await pool.query<QuestionRow>(
+    'SELECT * FROM questions WHERE assessment_id = ANY($1::text[]) ORDER BY assessment_id, sort_order',
+    [rows.map((row) => row.id)],
+  )
+  const questionsByAssessment = new Map<string, Question[]>()
+  for (const row of questionRows) {
+    const list = questionsByAssessment.get(row.assessment_id) ?? []
+    list.push(toQuestion(row))
+    questionsByAssessment.set(row.assessment_id, list)
+  }
+
+  const submittedIds = new Set<string>()
+  if (user.role === 'sme') {
+    const { rows: mine } = await pool.query<{ assessment_id: string }>(
+      'SELECT assessment_id FROM submissions WHERE sme_id = $1',
+      [user.id],
+    )
+    for (const row of mine) submittedIds.add(row.assessment_id)
+  }
+
+  return rows.map((row) => ({
+    ...toAssessment(row, questionsByAssessment.get(row.id) ?? []),
+    questionCount: (questionsByAssessment.get(row.id) ?? []).length,
+    submissionCount: Number(row.submission_count),
+    submittedByMe: submittedIds.has(row.id),
+  }))
+}
+
+export async function getAssessmentById(id: string): Promise<Assessment | undefined> {
+  const { rows } = await pool.query<AssessmentRow>('SELECT * FROM assessments WHERE id = $1', [id])
+  if (!rows[0]) return undefined
+  return toAssessment(rows[0], await listQuestions(id))
+}
+
+export async function getAssessmentSummaryItem(
+  id: string,
+  smeId?: string,
+): Promise<AssessmentSummaryItem | undefined> {
+  const assessment = await getAssessmentById(id)
+  if (!assessment) return undefined
+  const { rows } = await pool.query<{ c: string }>(
+    'SELECT COUNT(*) AS c FROM submissions WHERE assessment_id = $1',
+    [id],
+  )
+  let submittedByMe = false
+  if (smeId) {
+    const { rows: mine } = await pool.query(
+      'SELECT id FROM submissions WHERE assessment_id = $1 AND sme_id = $2',
+      [id, smeId],
+    )
+    submittedByMe = mine.length > 0
+  }
   return {
     ...assessment,
     questionCount: assessment.questions.length,
-    submissionCount: Number(submissionRow.c),
-    submittedByMe: Boolean(submittedRow),
+    submissionCount: Number(rows[0]?.c ?? 0),
+    submittedByMe,
   }
 }
 
-export function listAssessmentsForUser(user: PublicUser): AssessmentSummaryItem[] {
-  const rows = db
-    .prepare('SELECT * FROM assessments ORDER BY created_at DESC')
-    .all() as AssessmentRow[]
-  return rows
-    .map(toAssessment)
-    .filter((assessment) => user.role === 'fde' || assessment.status === 'published')
-    .map((assessment) => withMeta(assessment, user.role === 'sme' ? user.id : undefined))
-}
-
-export function getAssessmentById(id: string): Assessment | undefined {
-  const row = db.prepare('SELECT * FROM assessments WHERE id = ?').get(id) as
-    AssessmentRow | undefined
-  return row ? toAssessment(row) : undefined
-}
-
-export function getAssessmentSummaryItem(
-  id: string,
-  smeId?: string,
-): AssessmentSummaryItem | undefined {
-  const assessment = getAssessmentById(id)
-  return assessment ? withMeta(assessment, smeId) : undefined
-}
-
-export function createAssessment(input: CreateAssessmentInput, createdBy: string): Assessment {
+export async function createAssessment(
+  input: CreateAssessmentInput,
+  createdBy: string,
+): Promise<Assessment> {
   const id = crypto.randomUUID()
-  const insertAssessment = db.prepare(
-    'INSERT INTO assessments (id, title, description, status, created_by, ado_story_id, ado_story_title, ado_source, teams_meeting_id, teams_meeting_title, teams_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  )
-  const insertQuestion = db.prepare(
-    'INSERT INTO questions (id, assessment_id, type, text, options_json, sort_order) VALUES (?, ?, ?, ?, ?, ?)',
-  )
-  db.transaction(() => {
-    insertAssessment.run(
-      id,
-      input.title,
-      input.description,
-      input.status,
-      createdBy,
-      input.adoStoryId ?? null,
-      input.adoStoryTitle ?? null,
-      input.adoSource ?? null,
-      input.teamsMeetingId ?? null,
-      input.teamsMeetingTitle ?? null,
-      input.teamsSource ?? null,
-    )
-    input.questions.forEach((question, index) => {
-      insertQuestion.run(
-        crypto.randomUUID(),
+  await withTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO assessments
+         (id, title, description, status, created_by, created_at,
+          ado_story_id, ado_story_title, ado_source,
+          teams_meeting_id, teams_meeting_title, teams_source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
         id,
-        question.type,
-        question.text,
-        JSON.stringify(question.type === 'mcq' ? (question.options ?? []) : []),
-        index,
+        input.title,
+        input.description,
+        input.status,
+        createdBy,
+        new Date().toISOString(),
+        input.adoStoryId ?? null,
+        input.adoStoryTitle ?? null,
+        input.adoSource ?? null,
+        input.teamsMeetingId ?? null,
+        input.teamsMeetingTitle ?? null,
+        input.teamsSource ?? null,
+      ],
+    )
+    for (const [index, question] of input.questions.entries()) {
+      await client.query(
+        'INSERT INTO questions (id, assessment_id, type, text, options_json, sort_order) VALUES ($1, $2, $3, $4, $5, $6)',
+        [
+          crypto.randomUUID(),
+          id,
+          question.type,
+          question.text,
+          JSON.stringify(question.type === 'mcq' ? (question.options ?? []) : []),
+          index,
+        ],
       )
-    })
-  })()
-  const created = getAssessmentById(id)
+    }
+  })
+  const created = await getAssessmentById(id)
   if (!created) throw new Error('Failed to create assessment')
   return created
 }
 
-export function hasSubmission(assessmentId: string, smeId: string): boolean {
-  const row = db
-    .prepare('SELECT id FROM submissions WHERE assessment_id = ? AND sme_id = ?')
-    .get(assessmentId, smeId)
-  return Boolean(row)
+export async function hasSubmission(assessmentId: string, smeId: string): Promise<boolean> {
+  const { rows } = await pool.query(
+    'SELECT id FROM submissions WHERE assessment_id = $1 AND sme_id = $2',
+    [assessmentId, smeId],
+  )
+  return rows.length > 0
 }
 
-export function createSubmission(input: {
+export async function createSubmission(input: {
   assessmentId: string
   smeId: string
   yearsExperience: number
   aiToolExperience: AiToolExperience
   answers: Record<string, AnswerValue>
-}): Submission {
+  rationales?: Record<string, string>
+}): Promise<Submission> {
   const id = crypto.randomUUID()
   const submittedAt = new Date().toISOString()
-  db.transaction(() => {
-    db.prepare(
-      'INSERT INTO submissions (id, assessment_id, sme_id, years_experience, ai_tool_experience, submitted_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run(
-      id,
-      input.assessmentId,
-      input.smeId,
-      input.yearsExperience,
-      input.aiToolExperience,
-      submittedAt,
-    )
-    const insertAnswer = db.prepare(
-      'INSERT INTO answers (submission_id, question_id, value_json) VALUES (?, ?, ?)',
+  const rationales: Record<string, string> = {}
+  for (const [questionId, text] of Object.entries(input.rationales ?? {})) {
+    const trimmed = text.trim()
+    if (trimmed) rationales[questionId] = trimmed
+  }
+  await withTransaction(async (client) => {
+    await client.query(
+      'INSERT INTO submissions (id, assessment_id, sme_id, years_experience, ai_tool_experience, submitted_at) VALUES ($1, $2, $3, $4, $5, $6)',
+      [
+        id,
+        input.assessmentId,
+        input.smeId,
+        input.yearsExperience,
+        input.aiToolExperience,
+        submittedAt,
+      ],
     )
     for (const [questionId, value] of Object.entries(input.answers)) {
-      insertAnswer.run(id, questionId, JSON.stringify(value))
+      await client.query(
+        'INSERT INTO answers (submission_id, question_id, value_json) VALUES ($1, $2, $3)',
+        [id, questionId, JSON.stringify(value)],
+      )
     }
-  })()
-  return { id, ...input, submittedAt }
-}
-
-export function listSubmissions(assessmentId: string): Submission[] {
-  const rows = db
-    .prepare('SELECT * FROM submissions WHERE assessment_id = ? ORDER BY submitted_at ASC')
-    .all(assessmentId) as {
-    id: string
-    assessment_id: string
-    sme_id: string
-    years_experience: number
-    ai_tool_experience: AiToolExperience
-    submitted_at: string
-  }[]
-  return rows.map((row) => {
-    const answerRows = db
-      .prepare('SELECT question_id, value_json FROM answers WHERE submission_id = ?')
-      .all(row.id) as { question_id: string; value_json: string }[]
-    const answers: Record<string, AnswerValue> = {}
-    for (const answer of answerRows) {
-      answers[answer.question_id] = JSON.parse(answer.value_json) as AnswerValue
-    }
-    return {
-      id: row.id,
-      assessmentId: row.assessment_id,
-      smeId: row.sme_id,
-      yearsExperience: row.years_experience,
-      aiToolExperience: row.ai_tool_experience,
-      answers,
-      submittedAt: row.submitted_at,
+    for (const [questionId, text] of Object.entries(rationales)) {
+      await client.query(
+        'INSERT INTO rationales (submission_id, question_id, text) VALUES ($1, $2, $3)',
+        [id, questionId, text],
+      )
     }
   })
+  return { id, ...input, rationales, submittedAt }
+}
+
+interface SubmissionRow {
+  id: string
+  assessment_id: string
+  sme_id: string
+  years_experience: number
+  ai_tool_experience: AiToolExperience
+  submitted_at: string
+}
+
+export async function listSubmissions(assessmentId: string): Promise<Submission[]> {
+  const { rows: submissionRows } = await pool.query<SubmissionRow>(
+    'SELECT * FROM submissions WHERE assessment_id = $1 ORDER BY submitted_at ASC',
+    [assessmentId],
+  )
+  if (submissionRows.length === 0) return []
+  const { rows: answerRows } = await pool.query<{
+    submission_id: string
+    question_id: string
+    value_json: string
+  }>(
+    `SELECT a.submission_id, a.question_id, a.value_json FROM answers a
+     JOIN submissions s ON s.id = a.submission_id WHERE s.assessment_id = $1`,
+    [assessmentId],
+  )
+  const { rows: rationaleRows } = await pool.query<{
+    submission_id: string
+    question_id: string
+    text: string
+  }>(
+    `SELECT r.submission_id, r.question_id, r.text FROM rationales r
+     JOIN submissions s ON s.id = r.submission_id WHERE s.assessment_id = $1`,
+    [assessmentId],
+  )
+  const answersBySubmission = new Map<string, Record<string, AnswerValue>>()
+  for (const row of answerRows) {
+    const record = answersBySubmission.get(row.submission_id) ?? {}
+    record[row.question_id] = JSON.parse(row.value_json) as AnswerValue
+    answersBySubmission.set(row.submission_id, record)
+  }
+  const rationalesBySubmission = new Map<string, Record<string, string>>()
+  for (const row of rationaleRows) {
+    const record = rationalesBySubmission.get(row.submission_id) ?? {}
+    record[row.question_id] = row.text
+    rationalesBySubmission.set(row.submission_id, record)
+  }
+  return submissionRows.map((row) => ({
+    id: row.id,
+    assessmentId: row.assessment_id,
+    smeId: row.sme_id,
+    yearsExperience: row.years_experience,
+    aiToolExperience: row.ai_tool_experience,
+    answers: answersBySubmission.get(row.id) ?? {},
+    rationales: rationalesBySubmission.get(row.id) ?? {},
+    submittedAt: row.submitted_at,
+  }))
+}
+
+export async function listVoiceEvidenceQuotes(assessmentId: string, limit = 20): Promise<string[]> {
+  const { rows } = await pool.query<{ transcript_json: string }>(
+    "SELECT transcript_json FROM voice_sessions WHERE assessment_id = $1 AND status IN ('completed', 'ended') AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 10",
+    [assessmentId],
+  )
+  const quotes: string[] = []
+  for (const row of rows) {
+    const transcript = JSON.parse(row.transcript_json) as VoiceSession['transcript']
+    for (const entry of transcript) {
+      if (entry.role !== 'sme') continue
+      const text = entry.text.trim().replace(/\s+/g, ' ')
+      if (text.length < 40) continue
+      quotes.push(text.length > 500 ? text.slice(0, 497).trimEnd() + '…' : text)
+      if (quotes.length >= limit) return quotes
+    }
+  }
+  return quotes
 }
 
 interface SeedUser {
@@ -323,80 +436,293 @@ const seedUsers: SeedUser[] = [
   },
 ]
 
-export function seedDatabase(): void {
-  const userCount = db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }
-  if (Number(userCount.c) === 0) {
-    const insertUser = db.prepare(
-      'INSERT INTO users (id, name, email, password_hash, role, title, years_experience, ai_tool_experience) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+const seedQuestions: CreateQuestionInput[] = [
+  {
+    type: 'mcq',
+    text: 'How do you usually complete this task in practice?',
+    options: [
+      'I follow the documented process exactly',
+      'I follow it, with frequent practical workarounds',
+      'I mostly rely on my own experience',
+      'It varies a lot from case to case',
+    ],
+  },
+  {
+    type: 'statement',
+    text: 'The documented process describes the real work accurately enough for a newcomer to follow.',
+  },
+  {
+    type: 'statement',
+    text: 'Exceptions and non-standard cases are a common part of this work.',
+  },
+  {
+    type: 'statement',
+    text: 'Most steps in this process could be automated without human judgement.',
+  },
+  {
+    type: 'mcq',
+    text: 'What most often blocks the work from going smoothly?',
+    options: [
+      'Missing or late information',
+      'System or access issues',
+      'Judgement needed for exceptions',
+      'Approvals and hand-offs',
+      'Nothing much — it usually runs fine',
+    ],
+  },
+  {
+    type: 'statement',
+    text: 'I am confident my answers above reflect how this work actually happens day to day.',
+  },
+]
+
+const DEMO_ASSESSMENT_TITLE = 'Process discovery — how the work really gets done'
+
+interface PriorSmeSeed {
+  name: string
+  email: string
+  title: string
+  yearsExperience: number
+  aiToolExperience: AiToolExperience
+  answers: { value: AnswerValue; rationale?: string }[]
+}
+
+// Synthetic earlier SMEs on the demo questionnaire. They are separate accounts
+// from the login demo users so sme@demo.local / sme2@demo.local can still run
+// a (voice) interview and encounter these prior perspectives.
+const priorSmeSeeds: PriorSmeSeed[] = [
+  {
+    name: 'Meera Iyer',
+    email: 'prior.sme1@demo.local',
+    title: 'SME — Operations',
+    yearsExperience: 15,
+    aiToolExperience: 'advanced',
+    answers: [
+      {
+        value: 'I mostly rely on my own experience',
+        rationale:
+          'The written steps are out of date; experienced people know which checks to skip when systems are slow.',
+      },
+      {
+        value: 2,
+        rationale:
+          'The guide misses the common workarounds, so a newcomer following it strictly will get stuck.',
+      },
+      {
+        value: 5,
+        rationale: 'Nearly every case has a missing document or a rush exception.',
+      },
+      {
+        value: 3,
+        rationale:
+          'Simple cases could be automated, but exceptions need a person who knows the history.',
+      },
+      {
+        value: 'Judgement needed for exceptions',
+        rationale: 'When an exception comes in, someone with experience has to decide what to do.',
+      },
+      {
+        value: 4,
+        rationale: 'I know what really happens because I handle the unusual cases.',
+      },
+    ],
+  },
+  {
+    name: 'Daniel Okafor',
+    email: 'prior.sme2@demo.local',
+    title: 'SME — Field Service',
+    yearsExperience: 3,
+    aiToolExperience: 'basic',
+    answers: [
+      {
+        value: 'I follow the documented process exactly',
+        rationale: 'I stick to the checklist because nobody has shown me which shortcuts are safe.',
+      },
+      {
+        value: 5,
+        rationale: 'The guide is clear enough for a new joiner to follow step by step.',
+      },
+      {
+        value: 3,
+        rationale: 'Some cases are standard; exceptions happen but they are not the majority.',
+      },
+      {
+        value: 2,
+        rationale: 'Most steps still need a person to check context and approvals.',
+      },
+      {
+        value: 'Missing or late information',
+        rationale: 'Most delays come from waiting for information before the work can start.',
+      },
+      {
+        value: 4,
+        rationale: 'I answered based on the cases I have handled myself.',
+      },
+    ],
+  },
+]
+
+async function seedPriorDemoSubmissions(client: PoolClient, assessmentId: string): Promise<void> {
+  const questionResult = await client.query<{
+    id: string
+    type: QuestionType
+    options_json: string
+  }>(
+    'SELECT id, type, options_json FROM questions WHERE assessment_id = $1 ORDER BY sort_order ASC',
+    [assessmentId],
+  )
+  const questions = questionResult.rows
+  if (questions.length < priorSmeSeeds[0].answers.length) return
+
+  for (const prior of priorSmeSeeds) {
+    let userId: string | undefined
+    const existingUser = await client.query<{ id: string }>(
+      'SELECT id FROM users WHERE email = $1',
+      [prior.email],
     )
-    db.transaction(() => {
-      for (const user of seedUsers) {
-        insertUser.run(
+    userId = existingUser.rows[0]?.id
+    if (!userId) {
+      const inserted = await client.query<{ id: string }>(
+        `INSERT INTO users
+           (id, name, email, password_hash, role, title, years_experience, ai_tool_experience, created_at)
+         VALUES ($1, $2, $3, $4, 'sme', $5, $6, $7, $8)
+         ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+         RETURNING id`,
+        [
           crypto.randomUUID(),
-          user.name,
-          user.email,
-          bcrypt.hashSync(user.password, 10),
-          user.role,
-          user.title,
-          user.yearsExperience,
-          user.aiToolExperience,
+          prior.name,
+          prior.email,
+          await bcrypt.hash(crypto.randomUUID(), 10),
+          prior.title,
+          prior.yearsExperience,
+          prior.aiToolExperience,
+          new Date().toISOString(),
+        ],
+      )
+      userId = inserted.rows[0]?.id
+    }
+    if (!userId) continue
+
+    const existingSubmission = await client.query(
+      'SELECT id FROM submissions WHERE assessment_id = $1 AND sme_id = $2',
+      [assessmentId, userId],
+    )
+    if (existingSubmission.rows.length > 0) continue
+
+    const submissionId = crypto.randomUUID()
+    await client.query(
+      'INSERT INTO submissions (id, assessment_id, sme_id, years_experience, ai_tool_experience, submitted_at) VALUES ($1, $2, $3, $4, $5, $6)',
+      [
+        submissionId,
+        assessmentId,
+        userId,
+        prior.yearsExperience,
+        prior.aiToolExperience,
+        new Date().toISOString(),
+      ],
+    )
+    for (const [index, seeded] of prior.answers.entries()) {
+      const question = questions[index]
+      if (!question) continue
+      let value: AnswerValue = seeded.value
+      if (question.type === 'mcq') {
+        const options = JSON.parse(question.options_json) as string[]
+        if (!options.includes(String(value))) {
+          if (!options[0]) continue
+          value = options[0]
+        }
+      } else if (typeof value !== 'number') {
+        continue
+      }
+      await client.query(
+        'INSERT INTO answers (submission_id, question_id, value_json) VALUES ($1, $2, $3)',
+        [submissionId, question.id, JSON.stringify(value)],
+      )
+      if (seeded.rationale) {
+        await client.query(
+          'INSERT INTO rationales (submission_id, question_id, text) VALUES ($1, $2, $3)',
+          [submissionId, question.id, seeded.rationale],
         )
       }
-    })()
+    }
   }
+}
 
-  const assessmentCount = db.prepare('SELECT COUNT(*) AS c FROM assessments').get() as { c: number }
-  if (Number(assessmentCount.c) === 0) {
-    const fde = findUserByEmail('fde@demo.local')
-    if (!fde) throw new Error('Seed FDE user missing')
-    createAssessment(
-      {
-        title: 'Process discovery — how the work really gets done',
-        description:
-          'A short, private questionnaire for SMEs. Answer from your own real cases — there is no group consensus to match.',
-        status: 'published',
-        questions: [
-          {
-            type: 'mcq',
-            text: 'How do you usually complete this task in practice?',
-            options: [
-              'I follow the documented process exactly',
-              'I follow it, with frequent practical workarounds',
-              'I mostly rely on my own experience',
-              'It varies a lot from case to case',
-            ],
-          },
-          {
-            type: 'statement',
-            text: 'The documented process describes the real work accurately enough for a newcomer to follow.',
-          },
-          {
-            type: 'statement',
-            text: 'Exceptions and non-standard cases are a common part of this work.',
-          },
-          {
-            type: 'statement',
-            text: 'Most steps in this process could be automated without human judgement.',
-          },
-          {
-            type: 'mcq',
-            text: 'What most often blocks the work from going smoothly?',
-            options: [
-              'Missing or late information',
-              'System or access issues',
-              'Judgement needed for exceptions',
-              'Approvals and hand-offs',
-              'Nothing much — it usually runs fine',
-            ],
-          },
-          {
-            type: 'statement',
-            text: 'I am confident my answers above reflect how this work actually happens day to day.',
-          },
-        ],
-      },
-      fde.id,
+// Seeding runs under a Postgres advisory lock so several replicas booting at
+// once cannot double-seed (the old SQLite file made this a non-issue).
+export async function seedDatabase(): Promise<void> {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query('SELECT pg_advisory_xact_lock(987654321)')
+    const userCount = await client.query<{ c: string }>('SELECT COUNT(*) AS c FROM users')
+    if (Number(userCount.rows[0]?.c ?? 0) === 0) {
+      for (const user of seedUsers) {
+        await client.query(
+          'INSERT INTO users (id, name, email, password_hash, role, title, years_experience, ai_tool_experience, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING',
+          [
+            crypto.randomUUID(),
+            user.name,
+            user.email,
+            await bcrypt.hash(user.password, 10),
+            user.role,
+            user.title,
+            user.yearsExperience,
+            user.aiToolExperience,
+            new Date().toISOString(),
+          ],
+        )
+      }
+    }
+    let demoAssessmentId = ''
+    const assessmentCount = await client.query<{ c: string }>(
+      'SELECT COUNT(*) AS c FROM assessments',
     )
+    if (Number(assessmentCount.rows[0]?.c ?? 0) === 0) {
+      const fde = await client.query<{ id: string }>(
+        "SELECT id FROM users WHERE email = 'fde@demo.local'",
+      )
+      const fdeId = fde.rows[0]?.id
+      if (!fdeId) throw new Error('Seed FDE user missing')
+      demoAssessmentId = crypto.randomUUID()
+      await client.query(
+        `INSERT INTO assessments (id, title, description, status, created_by, created_at)
+         VALUES ($1, $2, $3, 'published', $4, $5)`,
+        [
+          demoAssessmentId,
+          DEMO_ASSESSMENT_TITLE,
+          'A short, private questionnaire for SMEs. Answer from your own real cases — there is no group consensus to match.',
+          fdeId,
+          new Date().toISOString(),
+        ],
+      )
+      for (const [index, question] of seedQuestions.entries()) {
+        await client.query(
+          'INSERT INTO questions (id, assessment_id, type, text, options_json, sort_order) VALUES ($1, $2, $3, $4, $5, $6)',
+          [
+            crypto.randomUUID(),
+            demoAssessmentId,
+            question.type,
+            question.text,
+            JSON.stringify(question.type === 'mcq' ? (question.options ?? []) : []),
+            index,
+          ],
+        )
+      }
+    } else {
+      const existingDemo = await client.query<{ id: string }>(
+        'SELECT id FROM assessments WHERE title = $1 ORDER BY created_at ASC LIMIT 1',
+        [DEMO_ASSESSMENT_TITLE],
+      )
+      demoAssessmentId = existingDemo.rows[0]?.id ?? ''
+    }
+    if (demoAssessmentId) await seedPriorDemoSubmissions(client, demoAssessmentId)
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
   }
 }
 
@@ -404,6 +730,7 @@ interface VoiceSessionRow {
   id: string
   sme_id: string
   assessment_id: string
+  title: string
   provider: string
   model: string
   status: VoiceSession['status']
@@ -411,7 +738,11 @@ interface VoiceSessionRow {
   years_experience: number
   ai_tool_experience: AiToolExperience
   draft_answers_json: string
+  rationales_json: string
   transcript_json: string
+  day_key: string
+  paused_at: string | null
+  deleted_at: string | null
   created_at: string
   updated_at: string
   ended_at: string | null
@@ -422,6 +753,7 @@ function toVoiceSession(row: VoiceSessionRow): VoiceSession {
     id: row.id,
     smeId: row.sme_id,
     assessmentId: row.assessment_id,
+    title: row.title ?? '',
     provider: row.provider,
     model: row.model,
     status: row.status,
@@ -429,77 +761,444 @@ function toVoiceSession(row: VoiceSessionRow): VoiceSession {
     yearsExperience: row.years_experience,
     aiToolExperience: row.ai_tool_experience,
     draftAnswers: JSON.parse(row.draft_answers_json) as Record<string, AnswerValue>,
+    rationales: JSON.parse(row.rationales_json) as Record<string, string>,
     transcript: JSON.parse(row.transcript_json) as VoiceTranscriptEntry[],
+    dayKey: row.day_key ?? '',
+    pausedAt: row.paused_at ?? null,
+    deletedAt: row.deleted_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     endedAt: row.ended_at,
   }
 }
 
-export function createVoiceSession(input: {
+export async function createVoiceSession(input: {
   smeId: string
   assessmentId: string
+  title?: string
   model: string
   firstQuestionId: string | null
   yearsExperience: number
   aiToolExperience: AiToolExperience
-}): VoiceSession {
+  dayKey?: string
+  initialAnswers?: Record<string, AnswerValue>
+  initialRationales?: Record<string, string>
+}): Promise<VoiceSession> {
   const id = crypto.randomUUID()
-  db.prepare(
-    'INSERT INTO voice_sessions (id, sme_id, assessment_id, model, current_question_id, years_experience, ai_tool_experience) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).run(
-    id,
-    input.smeId,
-    input.assessmentId,
-    input.model,
-    input.firstQuestionId,
-    input.yearsExperience,
-    input.aiToolExperience,
+  const now = new Date().toISOString()
+  await pool.query(
+    `INSERT INTO voice_sessions
+       (id, sme_id, assessment_id, title, model, current_question_id, years_experience,
+        ai_tool_experience, draft_answers_json, rationales_json, day_key, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    [
+      id,
+      input.smeId,
+      input.assessmentId,
+      input.title ?? '',
+      input.model,
+      input.firstQuestionId,
+      input.yearsExperience,
+      input.aiToolExperience,
+      JSON.stringify(input.initialAnswers ?? {}),
+      JSON.stringify(input.initialRationales ?? {}),
+      input.dayKey ?? '',
+      now,
+      now,
+    ],
   )
-  const created = getVoiceSession(id)
+  const created = await getVoiceSession(id)
   if (!created) throw new Error('Failed to create voice session')
   return created
 }
 
-export function getVoiceSession(id: string): VoiceSession | undefined {
-  const row = db.prepare('SELECT * FROM voice_sessions WHERE id = ?').get(id) as
-    VoiceSessionRow | undefined
-  return row ? toVoiceSession(row) : undefined
+export async function getVoiceSession(id: string): Promise<VoiceSession | undefined> {
+  const { rows } = await pool.query<VoiceSessionRow>(
+    'SELECT * FROM voice_sessions WHERE id = $1 AND deleted_at IS NULL',
+    [id],
+  )
+  return rows[0] ? toVoiceSession(rows[0]) : undefined
 }
 
-export function hasActiveVoiceSession(smeId: string, assessmentId: string): boolean {
-  const row = db
-    .prepare(
-      "SELECT id FROM voice_sessions WHERE sme_id = ? AND assessment_id = ? AND status = 'active'",
-    )
-    .get(smeId, assessmentId)
-  return Boolean(row)
+interface VoiceSessionSummaryRow extends VoiceSessionRow {
+  assessment_title: string
+  total_questions: number
 }
 
-export function updateVoiceSessionState(
+export async function listVoiceSessionsForUser(smeId: string): Promise<VoiceSessionSummary[]> {
+  const { rows } = await pool.query<VoiceSessionSummaryRow>(
+    `SELECT vs.*, a.title AS assessment_title,
+            (SELECT COUNT(*)::int FROM questions q WHERE q.assessment_id = vs.assessment_id) AS total_questions
+     FROM voice_sessions vs
+     JOIN assessments a ON a.id = vs.assessment_id
+     WHERE vs.sme_id = $1 AND vs.deleted_at IS NULL
+     ORDER BY vs.updated_at DESC
+     LIMIT 100`,
+    [smeId],
+  )
+  return rows.map((row) => {
+    const session = toVoiceSession(row)
+    let preview = ''
+    for (let index = session.transcript.length - 1; index >= 0; index--) {
+      const entry = session.transcript[index]
+      if (entry && entry.role !== 'system' && entry.text.trim()) {
+        preview = entry.text.trim().replace(/\s+/g, ' ').slice(0, 120)
+        break
+      }
+    }
+    return {
+      id: session.id,
+      assessmentId: session.assessmentId,
+      assessmentTitle: row.assessment_title,
+      title: session.title.trim() || row.assessment_title,
+      status: session.status,
+      answeredCount: Object.keys(session.draftAnswers).length,
+      totalQuestions: Number(row.total_questions ?? 0),
+      dayKey: session.dayKey,
+      preview,
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+    }
+  })
+}
+
+export async function renameVoiceSession(
+  id: string,
+  smeId: string,
+  title: string,
+): Promise<boolean> {
+  const result = await pool.query(
+    'UPDATE voice_sessions SET title = $1, updated_at = $2 WHERE id = $3 AND sme_id = $4 AND deleted_at IS NULL',
+    [title, new Date().toISOString(), id, smeId],
+  )
+  return (result.rowCount ?? 0) > 0
+}
+
+/** Soft-delete: hides the session from SME history and clears its transcript/evidence. */
+export async function deleteVoiceSession(id: string, smeId: string): Promise<boolean> {
+  const now = new Date().toISOString()
+  const result = await pool.query(
+    `UPDATE voice_sessions
+     SET deleted_at = $1, transcript_json = '[]', updated_at = $1,
+         status = CASE WHEN status IN ('active', 'paused') THEN 'ended' ELSE status END,
+         ended_at = COALESCE(ended_at, $1)
+     WHERE id = $2 AND sme_id = $3 AND deleted_at IS NULL`,
+    [now, id, smeId],
+  )
+  return (result.rowCount ?? 0) > 0
+}
+
+export async function hasActiveVoiceSession(smeId: string, assessmentId: string): Promise<boolean> {
+  const { rows } = await pool.query(
+    "SELECT id FROM voice_sessions WHERE sme_id = $1 AND assessment_id = $2 AND status = 'active'",
+    [smeId, assessmentId],
+  )
+  return rows.length > 0
+}
+
+export async function updateVoiceSessionState(
   id: string,
   patch: {
     currentQuestionId: string | null
     draftAnswers: Record<string, AnswerValue>
+    rationales: Record<string, string>
     transcript: VoiceTranscriptEntry[]
   },
-): void {
-  db.prepare(
-    'UPDATE voice_sessions SET current_question_id = ?, draft_answers_json = ?, transcript_json = ?, updated_at = ? WHERE id = ?',
-  ).run(
-    patch.currentQuestionId,
-    JSON.stringify(patch.draftAnswers),
-    JSON.stringify(patch.transcript),
-    new Date().toISOString(),
-    id,
+): Promise<void> {
+  await pool.query(
+    'UPDATE voice_sessions SET current_question_id = $1, draft_answers_json = $2, rationales_json = $3, transcript_json = $4, updated_at = $5 WHERE id = $6',
+    [
+      patch.currentQuestionId,
+      JSON.stringify(patch.draftAnswers),
+      JSON.stringify(patch.rationales),
+      JSON.stringify(patch.transcript),
+      new Date().toISOString(),
+      id,
+    ],
   )
 }
 
-export function finishVoiceSession(id: string, status: 'completed' | 'ended' | 'error'): void {
-  db.prepare('UPDATE voice_sessions SET status = ?, ended_at = ?, updated_at = ? WHERE id = ?').run(
-    status,
-    new Date().toISOString(),
-    new Date().toISOString(),
-    id,
+export async function finishVoiceSession(
+  id: string,
+  status: 'completed' | 'ended' | 'error',
+): Promise<void> {
+  const now = new Date().toISOString()
+  await pool.query(
+    'UPDATE voice_sessions SET status = $1, ended_at = $2, updated_at = $3 WHERE id = $4',
+    [status, now, now, id],
   )
+}
+
+/** Latest active or paused voice session for this SME + assessment (if any). */
+export async function getResumableVoiceSession(
+  smeId: string,
+  assessmentId: string,
+): Promise<VoiceSession | undefined> {
+  const { rows } = await pool.query<VoiceSessionRow>(
+    `SELECT * FROM voice_sessions
+     WHERE sme_id = $1 AND assessment_id = $2 AND status IN ('active', 'paused')
+       AND deleted_at IS NULL
+     ORDER BY updated_at DESC LIMIT 1`,
+    [smeId, assessmentId],
+  )
+  return rows[0] ? toVoiceSession(rows[0]) : undefined
+}
+
+/** Pause keeps the draft session resumable for the rest of the day. */
+export async function pauseVoiceSession(id: string): Promise<void> {
+  const now = new Date().toISOString()
+  await pool.query(
+    "UPDATE voice_sessions SET status = 'paused', paused_at = $1, ended_at = NULL, updated_at = $1 WHERE id = $2 AND status IN ('active', 'paused')",
+    [now, id],
+  )
+}
+
+export async function resumeVoiceSession(id: string): Promise<void> {
+  const now = new Date().toISOString()
+  await pool.query(
+    "UPDATE voice_sessions SET status = 'active', paused_at = NULL, ended_at = NULL, updated_at = $1 WHERE id = $2 AND status IN ('active', 'paused')",
+    [now, id],
+  )
+}
+
+interface AssessmentDraftRow {
+  assessment_id: string
+  sme_id: string
+  day_key: string
+  current_index: number
+  answers_json: string
+  rationales_json: string
+  years_experience: string
+  ai_tool_experience: AiToolExperience
+  updated_at: string
+}
+
+function toAssessmentDraft(row: AssessmentDraftRow): AssessmentDraft {
+  return {
+    assessmentId: row.assessment_id,
+    smeId: row.sme_id,
+    dayKey: row.day_key,
+    currentIndex: row.current_index,
+    answers: JSON.parse(row.answers_json) as Record<string, string>,
+    rationales: JSON.parse(row.rationales_json) as Record<string, string>,
+    yearsExperience: row.years_experience,
+    aiToolExperience: row.ai_tool_experience,
+    updatedAt: row.updated_at,
+  }
+}
+
+export async function getAssessmentDraft(
+  assessmentId: string,
+  smeId: string,
+): Promise<AssessmentDraft | null> {
+  const { rows } = await pool.query<AssessmentDraftRow>(
+    'SELECT * FROM assessment_drafts WHERE assessment_id = $1 AND sme_id = $2',
+    [assessmentId, smeId],
+  )
+  return rows[0] ? toAssessmentDraft(rows[0]) : null
+}
+
+export async function saveAssessmentDraft(input: {
+  assessmentId: string
+  smeId: string
+  dayKey: string
+  currentIndex: number
+  answers: Record<string, string>
+  rationales: Record<string, string>
+  yearsExperience: string
+  aiToolExperience: AiToolExperience
+}): Promise<void> {
+  await pool.query(
+    `INSERT INTO assessment_drafts
+       (assessment_id, sme_id, day_key, current_index, answers_json, rationales_json,
+        years_experience, ai_tool_experience, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     ON CONFLICT (assessment_id, sme_id) DO UPDATE SET
+       day_key = EXCLUDED.day_key,
+       current_index = EXCLUDED.current_index,
+       answers_json = EXCLUDED.answers_json,
+       rationales_json = EXCLUDED.rationales_json,
+       years_experience = EXCLUDED.years_experience,
+       ai_tool_experience = EXCLUDED.ai_tool_experience,
+       updated_at = EXCLUDED.updated_at`,
+    [
+      input.assessmentId,
+      input.smeId,
+      input.dayKey,
+      input.currentIndex,
+      JSON.stringify(input.answers),
+      JSON.stringify(input.rationales),
+      input.yearsExperience,
+      input.aiToolExperience,
+      new Date().toISOString(),
+    ],
+  )
+}
+
+/** Deletes the typed draft and ends any active/paused voice session for this SME + assessment. */
+export async function clearAssessmentProgress(assessmentId: string, smeId: string): Promise<void> {
+  const now = new Date().toISOString()
+  await Promise.all([
+    pool.query('DELETE FROM assessment_drafts WHERE assessment_id = $1 AND sme_id = $2', [
+      assessmentId,
+      smeId,
+    ]),
+    pool.query(
+      "UPDATE voice_sessions SET status = 'ended', ended_at = $1, updated_at = $1 WHERE assessment_id = $2 AND sme_id = $3 AND status IN ('active', 'paused')",
+      [now, assessmentId, smeId],
+    ),
+  ])
+}
+
+interface VoicePerspectiveRow {
+  id: string
+  assessment_id: string
+  question_id: string
+  session_id: string
+  sme_id: string
+  initial_value_json: string
+  post_value_json: string | null
+  counterpoint: string
+  response_summary: string
+  stance: PerspectiveStance
+  conditions: string | null
+  created_at: string
+}
+
+function toVoicePerspective(row: VoicePerspectiveRow): VoicePerspective {
+  return {
+    id: row.id,
+    assessmentId: row.assessment_id,
+    questionId: row.question_id,
+    sessionId: row.session_id,
+    smeId: row.sme_id,
+    initialValue: JSON.parse(row.initial_value_json) as AnswerValue,
+    postValue: row.post_value_json ? (JSON.parse(row.post_value_json) as AnswerValue) : null,
+    counterpoint: row.counterpoint,
+    responseSummary: row.response_summary,
+    stance: row.stance,
+    conditions: row.conditions,
+    createdAt: row.created_at,
+  }
+}
+
+export async function countSessionPerspectives(sessionId: string): Promise<number> {
+  const { rows } = await pool.query<{ c: string }>(
+    'SELECT COUNT(*) AS c FROM voice_perspectives WHERE session_id = $1',
+    [sessionId],
+  )
+  return Number(rows[0]?.c ?? 0)
+}
+
+export async function saveVoicePerspective(input: {
+  assessmentId: string
+  questionId: string
+  sessionId: string
+  smeId: string
+  initialValue: AnswerValue
+  postValue: AnswerValue | null
+  counterpoint: string
+  responseSummary: string
+  stance: PerspectiveStance
+  conditions: string | null
+}): Promise<VoicePerspective> {
+  const { rows } = await pool.query<VoicePerspectiveRow>(
+    `INSERT INTO voice_perspectives
+       (id, assessment_id, question_id, session_id, sme_id, initial_value_json,
+        post_value_json, counterpoint, response_summary, stance, conditions, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     ON CONFLICT (session_id, question_id) DO UPDATE SET
+       post_value_json = EXCLUDED.post_value_json,
+       counterpoint = EXCLUDED.counterpoint,
+       response_summary = EXCLUDED.response_summary,
+       stance = EXCLUDED.stance,
+       conditions = EXCLUDED.conditions,
+       created_at = EXCLUDED.created_at
+     RETURNING *`,
+    [
+      crypto.randomUUID(),
+      input.assessmentId,
+      input.questionId,
+      input.sessionId,
+      input.smeId,
+      JSON.stringify(input.initialValue),
+      input.postValue === null ? null : JSON.stringify(input.postValue),
+      input.counterpoint,
+      input.responseSummary,
+      input.stance,
+      input.conditions,
+      new Date().toISOString(),
+    ],
+  )
+  if (!rows[0]) throw new Error('Failed to save voice perspective')
+  return toVoicePerspective(rows[0])
+}
+
+export async function listVoicePerspectives(assessmentId: string): Promise<VoicePerspective[]> {
+  const { rows } = await pool.query<VoicePerspectiveRow>(
+    'SELECT * FROM voice_perspectives WHERE assessment_id = $1 ORDER BY created_at ASC',
+    [assessmentId],
+  )
+  return rows.map(toVoicePerspective)
+}
+
+interface EpicRefreshRow {
+  epic_id: string
+  interval_hours: number
+  last_refreshed_at: string | null
+}
+
+function toEpicRefreshSetting(row: EpicRefreshRow): EpicRefreshSetting {
+  return {
+    epicId: row.epic_id,
+    intervalHours: row.interval_hours,
+    lastRefreshedAt: row.last_refreshed_at,
+  }
+}
+
+export async function getEpicRefreshSetting(userId: string): Promise<EpicRefreshSetting | null> {
+  const { rows } = await pool.query<EpicRefreshRow>(
+    'SELECT epic_id, interval_hours, last_refreshed_at FROM epic_refresh_settings WHERE user_id = $1',
+    [userId],
+  )
+  return rows[0] ? toEpicRefreshSetting(rows[0]) : null
+}
+
+export async function saveEpicRefreshSetting(
+  userId: string,
+  input: { epicId: string; intervalHours: number },
+): Promise<EpicRefreshSetting> {
+  const now = new Date().toISOString()
+  const { rows } = await pool.query<EpicRefreshRow>(
+    `INSERT INTO epic_refresh_settings
+       (user_id, epic_id, interval_hours, last_refreshed_at, created_at, updated_at)
+     VALUES ($1, $2, $3, NULL, $4, $4)
+     ON CONFLICT (user_id) DO UPDATE SET
+       last_refreshed_at = CASE
+         WHEN epic_refresh_settings.epic_id = EXCLUDED.epic_id
+         THEN epic_refresh_settings.last_refreshed_at
+         ELSE NULL
+       END,
+       epic_id = EXCLUDED.epic_id,
+       interval_hours = EXCLUDED.interval_hours,
+       updated_at = EXCLUDED.updated_at
+     RETURNING epic_id, interval_hours, last_refreshed_at`,
+    [userId, input.epicId, input.intervalHours, now],
+  )
+  if (!rows[0]) throw new Error('Failed to save Epic refresh setting')
+  return toEpicRefreshSetting(rows[0])
+}
+
+export async function deleteEpicRefreshSetting(userId: string): Promise<void> {
+  await pool.query('DELETE FROM epic_refresh_settings WHERE user_id = $1', [userId])
+}
+
+/** Records a successful live fetch of the scheduled Epic; returns the timestamp. */
+export async function touchEpicRefresh(userId: string, epicId: string): Promise<string> {
+  const now = new Date().toISOString()
+  await pool.query(
+    'UPDATE epic_refresh_settings SET last_refreshed_at = $1, updated_at = $1 WHERE user_id = $2 AND epic_id = $3',
+    [now, userId, epicId],
+  )
+  return now
 }

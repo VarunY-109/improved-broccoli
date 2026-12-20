@@ -52,33 +52,25 @@ export function QuestionnairesTab({
       label: 'Questionnaires',
       value: assessments.length,
       note: 'Created in total',
-      icon: <ArticleIcon sx={{ fontSize: 20 }} />,
-      accent: colors.spruce,
-      iconColor: '#ffffff',
+      icon: <ArticleIcon sx={{ fontSize: 19 }} />,
     },
     {
       label: 'Published',
       value: publishedCount,
       note: 'Visible to SMEs',
-      icon: <RocketLaunchIcon sx={{ fontSize: 19 }} />,
-      accent: colors.brand,
-      iconColor: '#141024',
+      icon: <RocketLaunchIcon sx={{ fontSize: 18 }} />,
     },
     {
       label: 'Responses',
       value: totalSubmissions,
       note: 'Across all questionnaires',
-      icon: <SendIcon sx={{ fontSize: 19 }} />,
-      accent: colors.lime,
-      iconColor: '#141024',
+      icon: <SendIcon sx={{ fontSize: 18 }} />,
     },
     {
       label: 'In open report',
       value: summary ? summary.totalSubmissions : '—',
       note: summary ? summary.assessment.title : 'No questionnaire selected',
-      icon: <ChecklistIcon sx={{ fontSize: 20 }} />,
-      accent: colors.info,
-      iconColor: '#ffffff',
+      icon: <ChecklistIcon sx={{ fontSize: 19 }} />,
     },
   ]
 
@@ -96,23 +88,22 @@ export function QuestionnairesTab({
             key={stat.label}
             sx={{
               p: 2.25,
-              borderRadius: '16px',
+              borderRadius: '10px',
               bgcolor: 'background.paper',
-              border: '1.5px solid ' + colors.ink,
-              boxShadow: '4px 4px 0 0 ' + colors.shadow,
+              border: '1px solid ' + colors.borderSoft,
+              boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
             }}
           >
             <Box
               aria-hidden
               sx={{
-                width: 38,
-                height: 38,
+                width: 34,
+                height: 34,
                 display: 'grid',
                 placeItems: 'center',
-                borderRadius: '10px',
-                bgcolor: stat.accent,
-                color: stat.iconColor,
-                border: '1.5px solid ' + colors.ink,
+                borderRadius: '8px',
+                bgcolor: colors.spruceSoft,
+                color: colors.spruceDark,
                 mb: 1.5,
               }}
             >
@@ -121,9 +112,10 @@ export function QuestionnairesTab({
             <Typography
               sx={{
                 fontFamily: fonts.display,
-                fontSize: { xs: 30, md: 38 },
-                fontWeight: 800,
-                lineHeight: 1,
+                fontSize: { xs: 26, md: 32 },
+                fontWeight: 600,
+                lineHeight: 1.05,
+                letterSpacing: '-0.02em',
                 color: colors.ink,
                 fontVariantNumeric: 'tabular-nums',
               }}
@@ -314,10 +306,10 @@ export function QuestionnairesTab({
                     component="h2"
                     sx={{
                       fontFamily: fonts.display,
-                      fontSize: { xs: 24, md: 28 },
-                      fontWeight: 800,
-                      lineHeight: 1.15,
-                      letterSpacing: '-0.015em',
+                      fontSize: { xs: 21, md: 24 },
+                      fontWeight: 600,
+                      lineHeight: 1.2,
+                      letterSpacing: '-0.02em',
                       mt: 0.75,
                       color: colors.ink,
                     }}
@@ -710,6 +702,93 @@ export function QuestionnairesTab({
                                 “{rationale}”
                               </Box>
                             ))}
+                          </Stack>
+                        </Box>
+                      ) : null}
+
+                      {item.perspectives.length > 0 ? (
+                        <Box sx={{ mt: 2.5 }}>
+                          <MonoLabel sx={{ fontSize: 9.5 }}>
+                            Other perspectives — from voice debates
+                          </MonoLabel>
+                          <Stack spacing={1} sx={{ mt: 1 }}>
+                            {item.perspectives.map((perspective, perspectiveIndex) => {
+                              const stanceLabel =
+                                perspective.stance === 'held'
+                                  ? 'Held view'
+                                  : perspective.stance === 'adjusted'
+                                    ? 'Adjusted view'
+                                    : 'Conditional view'
+                              return (
+                                <Box
+                                  key={perspectiveIndex}
+                                  sx={{
+                                    border: '1px solid',
+                                    borderColor: 'divider',
+                                    borderRadius: '6px',
+                                    bgcolor: colors.surfaceSubtle,
+                                    px: 1.5,
+                                    py: 1.25,
+                                  }}
+                                >
+                                  <Stack
+                                    direction="row"
+                                    spacing={1}
+                                    sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.75 }}
+                                  >
+                                    <Stamp
+                                      label={stanceLabel}
+                                      color={
+                                        perspective.stance === 'held'
+                                          ? 'primary.main'
+                                          : perspective.stance === 'adjusted'
+                                            ? 'success.main'
+                                            : 'warning.main'
+                                      }
+                                    />
+                                    {perspective.postValue !== null ? (
+                                      <MonoLabel sx={{ fontSize: 9 }}>
+                                        Initial: {String(perspective.initialValue)} → After
+                                        discussion: {String(perspective.postValue)}
+                                      </MonoLabel>
+                                    ) : null}
+                                  </Stack>
+                                  <Typography
+                                    sx={{
+                                      mt: 0.75,
+                                      fontSize: 12.5,
+                                      lineHeight: 1.6,
+                                      color: 'text.secondary',
+                                    }}
+                                  >
+                                    <strong>Counterpoint raised:</strong> “
+                                    {perspective.counterpoint}”
+                                  </Typography>
+                                  <Typography
+                                    sx={{
+                                      mt: 0.4,
+                                      fontSize: 12.5,
+                                      lineHeight: 1.6,
+                                      color: 'text.secondary',
+                                    }}
+                                  >
+                                    <strong>SME response:</strong> “{perspective.responseSummary}”
+                                  </Typography>
+                                  {perspective.conditions ? (
+                                    <Typography
+                                      sx={{
+                                        mt: 0.4,
+                                        fontSize: 12.5,
+                                        lineHeight: 1.6,
+                                        color: 'text.secondary',
+                                      }}
+                                    >
+                                      <strong>Applies when:</strong> {perspective.conditions}
+                                    </Typography>
+                                  ) : null}
+                                </Box>
+                              )
+                            })}
                           </Stack>
                         </Box>
                       ) : null}

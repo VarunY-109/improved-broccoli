@@ -39,6 +39,7 @@ export async function callOpenRouter(
     throw new HttpError(503, 'OPENROUTER_API_KEY is not configured on the backend')
   }
   const response = await fetch(config.openRouter.baseUrl + '/chat/completions', {
+    signal: AbortSignal.timeout(60_000),
     method: 'POST',
     headers: {
       Authorization: 'Bearer ' + config.openRouter.apiKey,
@@ -75,6 +76,34 @@ function extractJsonObject(text: string): unknown {
     return JSON.parse(text.slice(start, end + 1)) as unknown
   } catch {
     throw new HttpError(502, 'AI returned malformed output. Please try again.')
+  }
+}
+
+// Voice transcripts must end up in English. Every final transcript fragment is
+// normalised through the server-side OpenRouter configuration; already-English
+// text comes back unchanged, other languages are translated. On error the
+// original text is kept so conversation is never lost.
+export async function translateToEnglish(text: string): Promise<string> {
+  const trimmed = text.trim()
+  if (!trimmed) return trimmed
+  try {
+    const result = await callOpenRouter(
+      [
+        {
+          role: 'system',
+          content:
+            'You normalise interview transcript text to natural English. If the text is already English, return it unchanged. Otherwise translate it to natural English. Return only the resulting English text, with no notes or quotes.',
+        },
+        { role: 'user', content: trimmed },
+      ],
+      512,
+      0,
+    )
+    const translated = result.reply.trim()
+    // Strip accidental surrounding quotes the model may add.
+    return translated.replace(/^["']|["']$/g, '').trim() || trimmed
+  } catch {
+    return trimmed
   }
 }
 

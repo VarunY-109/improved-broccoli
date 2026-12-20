@@ -294,7 +294,7 @@ export function FdeDashboard() {
                 variant="contained"
                 startIcon={<AddIcon />}
                 onClick={() => selectTab('create')}
-                sx={{ minHeight: 40 }}
+                sx={{ minHeight: 38 }}
               >
                 New questionnaire
               </Button>
@@ -307,11 +307,10 @@ export function FdeDashboard() {
             mt: 3,
             display: 'inline-flex',
             maxWidth: '100%',
-            p: 0.6,
-            bgcolor: colors.surface,
-            border: '1.5px solid ' + colors.ink,
-            borderRadius: '999px',
-            boxShadow: '4px 4px 0 0 ' + colors.shadow,
+            p: 0.4,
+            bgcolor: colors.surfaceTint,
+            border: '1px solid ' + colors.borderSoft,
+            borderRadius: '8px',
             overflow: 'hidden',
           }}
         >
@@ -324,20 +323,21 @@ export function FdeDashboard() {
             sx={{
               minHeight: 0,
               '& .MuiTabs-indicator': { display: 'none' },
-              '& .MuiTabs-flexContainer': { gap: 0.5 },
+              '& .MuiTabs-flexContainer': { gap: 0.25 },
               '& .MuiTab-root': {
-                minHeight: 40,
+                minHeight: 36,
                 minWidth: 0,
-                borderRadius: '999px',
-                px: { xs: 1.5, sm: 2.25 },
+                borderRadius: '6px',
+                px: { xs: 1.5, sm: 2 },
                 textTransform: 'none',
-                fontWeight: 600,
-                fontSize: 13.5,
+                fontWeight: 500,
+                fontSize: 13,
                 color: colors.slate,
                 transition: 'background-color 140ms ease, color 140ms ease',
                 '&.Mui-selected': {
-                  bgcolor: colors.spruce,
-                  color: (theme) => (theme.palette.mode === 'dark' ? '#141024' : '#ffffff'),
+                  bgcolor: colors.surface,
+                  color: colors.ink,
+                  boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)',
                 },
               },
             }}

@@ -66,12 +66,26 @@ export interface SegmentSummary {
   agreePercent: number | null
 }
 
+export type PerspectiveStance = 'held' | 'adjusted' | 'conditional'
+
+export interface PerspectiveSummary {
+  counterpoint: string
+  responseSummary: string
+  stance: PerspectiveStance
+  conditions: string | null
+  initialValue: string | number
+  postValue: string | number | null
+  createdAt: string
+}
+
 export interface QuestionSummary {
   question: Question
   total: number
   distribution: { label: string; count: number }[]
   average: number | null
   agreePercent: number | null
+  rationales: string[]
+  perspectives: PerspectiveSummary[]
   segments: {
     byExperience: SegmentSummary[]
     byAiExperience: SegmentSummary[]
@@ -88,6 +102,7 @@ export interface AssessmentSummary {
   assessment: Assessment
   totalSubmissions: number
   questions: QuestionSummary[]
+  voiceEvidence: string[]
   submissionsByExperience: {
     yearsExperience: number
     aiToolExperience: AiToolExperience
@@ -135,6 +150,18 @@ export interface StoryDesign {
   attachments: StoryAttachment[]
 }
 
+export interface AdoEpicResponse {
+  source: 'demo' | 'ado'
+  epic: AdoTreeNode
+  refreshedAt?: string
+}
+
+export interface EpicRefreshSetting {
+  epicId: string
+  intervalHours: number
+  lastRefreshedAt: string | null
+}
+
 export interface AdoHierarchyResponse {
   source: 'demo' | 'ado'
   epics: AdoTreeNode[]
@@ -164,6 +191,58 @@ export interface CreateVoiceSessionResponse {
   model: string
   wsPath: string
   ticketExpiresInSeconds: number
+  resumed?: boolean
+  dayKey?: string
+}
+
+export type VoiceSessionStatus = 'active' | 'paused' | 'completed' | 'ended' | 'error'
+
+export interface VoiceTranscriptEntry {
+  role: 'sme' | 'assistant' | 'system'
+  text: string
+  at: string
+}
+
+export interface VoiceSessionSummary {
+  id: string
+  assessmentId: string
+  assessmentTitle: string
+  title: string
+  status: VoiceSessionStatus
+  answeredCount: number
+  totalQuestions: number
+  dayKey: string
+  preview: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface VoiceSessionDetail {
+  id: string
+  assessmentId: string
+  assessmentTitle: string
+  title: string
+  status: VoiceSessionStatus
+  dayKey: string
+  answeredCount: number
+  totalQuestions: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface VoiceSessionDetailResponse {
+  session: VoiceSessionDetail
+  state: VoiceSessionState
+  transcript: VoiceTranscriptEntry[]
+}
+
+export interface AssessmentDraft {
+  currentIndex: number
+  answers: Record<string, string>
+  rationales: Record<string, string>
+  yearsExperience: string
+  aiToolExperience: AiToolExperience
+  updatedAt: string
 }
 
 export interface TeamsMeeting {

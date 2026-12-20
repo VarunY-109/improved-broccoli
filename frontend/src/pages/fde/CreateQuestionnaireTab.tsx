@@ -67,9 +67,10 @@ function SectionTitle({ title, helper }: { title: string; helper: string }) {
         component="h2"
         sx={{
           fontFamily: fonts.display,
-          fontSize: 21,
-          fontWeight: 800,
-          lineHeight: 1.2,
+          fontSize: 18,
+          fontWeight: 600,
+          lineHeight: 1.25,
+          letterSpacing: '-0.015em',
           color: colors.ink,
         }}
       >
@@ -164,11 +165,11 @@ export function CreateQuestionnaireTab({
                 sx={{
                   mt: 2,
                   p: 2,
-                  border: '1.5px solid',
+                  border: '1px solid',
                   borderColor: colors.borderSoft,
-                  borderLeft: '6px solid ' + (index % 2 === 0 ? colors.spruce : colors.brand),
-                  borderRadius: '12px',
-                  bgcolor: colors.surface,
+                  borderLeft: '3px solid ' + colors.spruce,
+                  borderRadius: '8px',
+                  bgcolor: colors.surfaceSubtle,
                 }}
               >
                 <Stack
@@ -183,17 +184,16 @@ export function CreateQuestionnaireTab({
                   <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
                     <Box
                       sx={{
-                        px: 1.1,
-                        height: 28,
+                        px: 1,
+                        height: 26,
                         display: 'grid',
                         placeItems: 'center',
-                        borderRadius: '8px',
-                        bgcolor: index % 2 === 0 ? colors.spruce : colors.brand,
-                        color: index % 2 === 0 ? '#ffffff' : '#141024',
-                        border: '1.5px solid ' + colors.ink,
+                        borderRadius: '6px',
+                        bgcolor: colors.spruceSoft,
+                        color: colors.spruceDark,
                         fontFamily: fonts.mono,
-                        fontSize: 11,
-                        fontWeight: 700,
+                        fontSize: 10.5,
+                        fontWeight: 600,
                       }}
                     >
                       Q{index + 1}
@@ -269,7 +269,13 @@ export function CreateQuestionnaireTab({
           <Panel ticks sx={{ p: 2.5 }}>
             <Typography
               component="h2"
-              sx={{ fontFamily: fonts.display, fontSize: 22, fontWeight: 800, color: colors.ink }}
+              sx={{
+                fontFamily: fonts.display,
+                fontSize: 18,
+                fontWeight: 600,
+                letterSpacing: '-0.015em',
+                color: colors.ink,
+              }}
             >
               Publish
             </Typography>
@@ -392,18 +398,18 @@ export function CreateQuestionnaireTab({
             ) : null}
           </Panel>
 
-          <Panel
-            sx={{
-              p: 2.5,
-              background:
-                'linear-gradient(160deg, ' + colors.spruceSoft + ' 0%, ' + colors.surface + ' 62%)',
-            }}
-          >
+          <Panel sx={{ p: 2.5 }}>
             <Stack direction="row" spacing={0.85} sx={{ alignItems: 'center' }}>
-              <AutoAwesomeIcon sx={{ fontSize: 20, color: 'secondary.main' }} />
+              <AutoAwesomeIcon sx={{ fontSize: 18, color: 'primary.main' }} />
               <Typography
                 component="h2"
-                sx={{ fontFamily: fonts.display, fontSize: 22, fontWeight: 800, color: colors.ink }}
+                sx={{
+                  fontFamily: fonts.display,
+                  fontSize: 18,
+                  fontWeight: 600,
+                  letterSpacing: '-0.015em',
+                  color: colors.ink,
+                }}
               >
                 Generate with AI
               </Typography>

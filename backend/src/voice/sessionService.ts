@@ -2,12 +2,19 @@ import { z } from 'zod'
 import { getStoryDesign } from '../ado/client'
 import type { StoryDesign } from '../ado/types'
 import { HttpError } from '../errors'
+import { getCachedStoryDesign, setCachedStoryDesign } from '../sharedState'
 import {
+  clearAssessmentProgress,
+  countSessionPerspectives,
   createSubmission,
   finishVoiceSession,
   getAssessmentById,
   getVoiceSession,
   hasSubmission,
+  listSubmissions,
+  listVoicePerspectives,
+  saveAssessmentDraft,
+  saveVoicePerspective,
   updateVoiceSessionState,
 } from '../store'
 import type {
@@ -20,15 +27,13 @@ import type {
 
 type ToolResult = Record<string, unknown>
 
-const designCache = new Map<string, Promise<StoryDesign | null>>()
-
-function loadDesign(assessment: Assessment): Promise<StoryDesign | null> {
-  if (!assessment.adoStoryId) return Promise.resolve(null)
-  const cached = designCache.get(assessment.id)
-  if (cached) return cached
-  const created = getStoryDesign(assessment.adoStoryId).catch(() => null)
-  designCache.set(assessment.id, created)
-  return created
+async function loadDesign(assessment: Assessment): Promise<StoryDesign | null> {
+  if (!assessment.adoStoryId) return null
+  const cached = await getCachedStoryDesign(assessment.id)
+  if (cached !== undefined) return cached
+  const design = await getStoryDesign(assessment.adoStoryId).catch(() => null)
+  await setCachedStoryDesign(assessment.id, design)
+  return design
 }
 
 export function toPublicQuestion(question: Question, index: number, total: number) {
@@ -64,40 +69,42 @@ export function getVoiceSessionState(session: VoiceSession, assessment: Assessme
   }
 }
 
-function persist(
+async function persist(
   session: VoiceSession,
   assessment: Assessment,
   draftAnswers: Record<string, AnswerValue>,
+  rationales: Record<string, string>,
   transcript: VoiceTranscriptEntry[],
-): VoiceSession {
+): Promise<VoiceSession> {
   const next = currentQuestionOf(assessment, {
     ...session,
     draftAnswers,
     currentQuestionId: session.currentQuestionId,
   })
-  updateVoiceSessionState(session.id, {
+  await updateVoiceSessionState(session.id, {
     currentQuestionId: next ? next.id : null,
     draftAnswers,
+    rationales,
     transcript,
   })
-  const updated = getVoiceSession(session.id)
+  const updated = await getVoiceSession(session.id)
   if (!updated) throw new HttpError(404, 'Voice session not found')
   return updated
 }
 
-export function appendVoiceTranscript(
+export async function appendVoiceTranscript(
   sessionId: string,
   role: VoiceTranscriptEntry['role'],
   text: string,
-): void {
+): Promise<void> {
   const trimmed = text.trim()
   if (!trimmed) return
-  const session = getVoiceSession(sessionId)
+  const session = await getVoiceSession(sessionId)
   if (!session) return
-  const assessment = getAssessmentById(session.assessmentId)
+  const assessment = await getAssessmentById(session.assessmentId)
   if (!assessment) return
   const transcript = [...session.transcript, { role, text: trimmed, at: new Date().toISOString() }]
-  persist(session, assessment, session.draftAnswers, transcript)
+  await persist(session, assessment, session.draftAnswers, session.rationales, transcript)
 }
 
 const likertPhrases: [string, number][] = [
@@ -152,6 +159,162 @@ const recordArgsSchema = z.object({
 })
 const searchArgsSchema = z.object({ query: z.string().trim().min(2).max(300) })
 const completeArgsSchema = z.object({ confirmed: z.boolean() })
+const perspectiveArgsSchema = z.object({
+  questionId: z.string(),
+  counterpoint: z.string().trim().min(5).max(600),
+  responseSummary: z.string().trim().min(5).max(1000),
+  stance: z.enum(['held', 'adjusted', 'conditional']),
+  conditions: z.string().trim().max(600).optional(),
+  updatedValue: z.union([z.string(), z.number()]).optional(),
+  confirmed: z.boolean(),
+})
+const recordedArgsSchema = z.object({
+  questionId: z.string().optional(),
+  questionNumber: z.number().int().min(1).optional(),
+})
+const reviseArgsSchema = z.object({
+  questionId: z.string(),
+  value: z.union([z.string(), z.number()]),
+  confirmed: z.boolean(),
+  rationale: z.string().optional(),
+})
+const priorPerspectiveArgsSchema = z.object({ questionId: z.string().optional() })
+
+const MAX_DEBATES_PER_SESSION = 3
+
+function answersConflict(question: Question, current: AnswerValue, prior: AnswerValue): boolean {
+  if (question.type === 'mcq') return String(current) !== String(prior)
+  const currentScore = Number(current)
+  const priorScore = Number(prior)
+  if (!Number.isFinite(currentScore) || !Number.isFinite(priorScore)) return false
+  return Math.abs(currentScore - priorScore) >= 2
+}
+
+interface AnonymousPriorViews {
+  otherViews: { answer: AnswerValue; reason?: string }[]
+  earlierDebateNotes: {
+    initialAnswer: AnswerValue
+    postDebateAnswer: AnswerValue | null
+    stance: string
+    summary: string
+    conditions?: string
+  }[]
+}
+
+// Anonymous prior-SME views for one question: answer values and paraphrased
+// reason text only — never names, ids, roles, tenure, counts or verbatim quotes.
+async function collectAnonymousPriorViews(
+  assessment: Assessment,
+  session: VoiceSession,
+  question: Question,
+  compareTo?: AnswerValue,
+): Promise<AnonymousPriorViews> {
+  const submissions = await listSubmissions(assessment.id)
+  const relevant = submissions.filter((submission) => {
+    if (submission.smeId === session.smeId) return false
+    const priorValue = submission.answers[question.id]
+    if (priorValue === undefined) return false
+    return compareTo === undefined ? true : answersConflict(question, compareTo, priorValue)
+  })
+  const otherViews: AnonymousPriorViews['otherViews'] = []
+  const seenAnswers = new Set<string>()
+  for (const submission of relevant) {
+    const answer = submission.answers[question.id]
+    const key = JSON.stringify(answer)
+    if (seenAnswers.has(key)) continue
+    seenAnswers.add(key)
+    if (otherViews.length >= 3) break
+    const reason = submission.rationales[question.id]?.trim()
+    otherViews.push({ answer, ...(reason ? { reason: reason.slice(0, 400) } : {}) })
+  }
+  const earlierDebateNotes = (await listVoicePerspectives(assessment.id))
+    .filter(
+      (perspective) =>
+        perspective.questionId === question.id && perspective.smeId !== session.smeId,
+    )
+    .slice(-3)
+    .map((perspective) => ({
+      initialAnswer: perspective.initialValue,
+      postDebateAnswer: perspective.postValue,
+      stance: perspective.stance,
+      summary: perspective.responseSummary.slice(0, 400),
+      ...(perspective.conditions ? { conditions: perspective.conditions.slice(0, 300) } : {}),
+    }))
+  return { otherViews, earlierDebateNotes }
+}
+
+// Only real divergence triggers a debate: prior SMEs gave a different MCQ
+// option, or a statement score at least 2 points away.
+async function buildDebateOpportunity(
+  assessment: Assessment,
+  session: VoiceSession,
+  question: Question,
+  currentValue: AnswerValue,
+): Promise<ToolResult | null> {
+  const debatesUsed = await countSessionPerspectives(session.id)
+  if (debatesUsed >= MAX_DEBATES_PER_SESSION) return null
+  const { otherViews, earlierDebateNotes } = await collectAnonymousPriorViews(
+    assessment,
+    session,
+    question,
+    currentValue,
+  )
+  if (otherViews.length === 0) return null
+  return {
+    available: true,
+    questionId: question.id,
+    otherViews,
+    ...(earlierDebateNotes.length > 0 ? { earlierDebateNotes } : {}),
+    remainingDebates: MAX_DEBATES_PER_SESSION - debatesUsed,
+    guidance:
+      'Earlier experts answered this question differently. After recording the answer, briefly and neutrally introduce ONE contrasting view in your own words — never names, roles, tenure, counts or verbatim quotes — then ask how the SME sees it and what conditions or examples explain their view. Listen, probe once if useful, paraphrase their stance, ask them to confirm it, then call record_perspective. Do not pressure them to change their answer. If they decline to discuss, accept it and continue.',
+  }
+}
+
+async function syncDraftFromVoice(
+  session: VoiceSession,
+  assessment: Assessment,
+  draftAnswers: Record<string, AnswerValue>,
+  rationales: Record<string, string>,
+): Promise<void> {
+  if (!session.dayKey) return
+  try {
+    const next = assessment.questions.find((question) => draftAnswers[question.id] === undefined)
+    const currentIndex = next
+      ? assessment.questions.findIndex((question) => question.id === next.id)
+      : Math.max(0, assessment.questions.length - 1)
+    const answers: Record<string, string> = {}
+    for (const [questionId, value] of Object.entries(draftAnswers)) {
+      answers[questionId] = String(value)
+    }
+    await saveAssessmentDraft({
+      assessmentId: assessment.id,
+      smeId: session.smeId,
+      dayKey: session.dayKey,
+      currentIndex,
+      answers,
+      rationales,
+      yearsExperience: String(session.yearsExperience),
+      aiToolExperience: session.aiToolExperience,
+    })
+  } catch {
+    // Draft sync is a convenience; never fail the voice answer because of it.
+  }
+}
+
+function resolveQuestion(
+  assessment: Assessment,
+  session: VoiceSession,
+  args: { questionId?: string; questionNumber?: number },
+): Question | null {
+  if (args.questionId) {
+    return assessment.questions.find((question) => question.id === args.questionId) ?? null
+  }
+  if (args.questionNumber) {
+    return assessment.questions[args.questionNumber - 1] ?? null
+  }
+  return currentQuestionOf(assessment, session)
+}
 
 function corpusSegments(assessment: Assessment, design: StoryDesign | null) {
   const segments: { source: string; text: string }[] = [
@@ -227,9 +390,9 @@ export async function executeVoiceTool(
   name: string,
   args: unknown,
 ): Promise<ToolResult> {
-  const session = getVoiceSession(sessionId)
+  const session = await getVoiceSession(sessionId)
   if (!session) throw new HttpError(404, 'Voice session not found')
-  const assessment = getAssessmentById(session.assessmentId)
+  const assessment = await getAssessmentById(session.assessmentId)
   if (!assessment) throw new HttpError(404, 'Assessment not found')
   if (session.status !== 'active') return { error: 'This voice session has ended.' }
 
@@ -243,6 +406,125 @@ export async function executeVoiceTool(
       }
     const index = assessment.questions.findIndex((q) => q.id === current.id)
     return { done: false, question: toPublicQuestion(current, index, assessment.questions.length) }
+  }
+
+  if (name === 'get_interview_progress') {
+    const answeredCount = Object.keys(session.draftAnswers).length
+    const current = currentQuestionOf(assessment, session)
+    return {
+      status: session.status,
+      answeredCount,
+      totalQuestions: assessment.questions.length,
+      remainingCount: assessment.questions.length - answeredCount,
+      currentQuestion: current
+        ? toPublicQuestion(
+            current,
+            assessment.questions.findIndex((question) => question.id === current.id),
+            assessment.questions.length,
+          )
+        : null,
+    }
+  }
+
+  if (name === 'get_recorded_answer') {
+    const parsed = recordedArgsSchema.safeParse(args)
+    if (!parsed.success) return { error: 'Invalid get_recorded_answer arguments.' }
+    const question = resolveQuestion(assessment, session, parsed.data)
+    if (!question) return { error: 'Question not found.' }
+    const answer = session.draftAnswers[question.id]
+    const index = assessment.questions.findIndex((item) => item.id === question.id)
+    if (answer === undefined) {
+      return {
+        answered: false,
+        questionId: question.id,
+        questionNumber: index + 1,
+        question: question.text,
+        note: 'Not answered yet.',
+      }
+    }
+    return {
+      answered: true,
+      questionId: question.id,
+      questionNumber: index + 1,
+      question: question.text,
+      answer,
+      rationale: session.rationales[question.id] ?? null,
+    }
+  }
+
+  if (name === 'revise_answer') {
+    const parsed = reviseArgsSchema.safeParse(args)
+    if (!parsed.success) return { error: 'Invalid revise_answer arguments.' }
+    if (!parsed.data.confirmed) {
+      return {
+        revised: false,
+        error:
+          'Ask the SME to explicitly confirm the corrected answer before changing a recorded answer.',
+      }
+    }
+    const question = assessment.questions.find((item) => item.id === parsed.data.questionId)
+    if (!question) return { revised: false, error: 'Question not found.' }
+    if (session.draftAnswers[question.id] === undefined) {
+      return {
+        revised: false,
+        error: 'That question has not been answered yet; use record_answer instead.',
+      }
+    }
+    const canonical = canonicalAnswer(question, parsed.data.value)
+    if (!canonical.ok) return { revised: false, error: canonical.error }
+    const draftAnswers = { ...session.draftAnswers, [question.id]: canonical.value }
+    const draftRationales = { ...session.rationales }
+    const rationale = parsed.data.rationale?.trim()
+    if (rationale) draftRationales[question.id] = rationale.slice(0, 1000)
+    const transcript = [
+      ...session.transcript,
+      {
+        role: 'system' as const,
+        text: 'Revised answer (confirmed): ' + String(canonical.value),
+        at: new Date().toISOString(),
+      },
+    ]
+    await persist(session, assessment, draftAnswers, draftRationales, transcript)
+    await syncDraftFromVoice(session, assessment, draftAnswers, draftRationales)
+    return {
+      revised: true,
+      questionId: question.id,
+      value: canonical.value,
+      answeredCount: Object.keys(draftAnswers).length,
+      totalQuestions: assessment.questions.length,
+    }
+  }
+
+  if (name === 'get_prior_perspective') {
+    const parsed = priorPerspectiveArgsSchema.safeParse(args)
+    if (!parsed.success) return { error: 'Invalid get_prior_perspective arguments.' }
+    const question = parsed.data.questionId
+      ? assessment.questions.find((item) => item.id === parsed.data.questionId)
+      : currentQuestionOf(assessment, session)
+    if (!question) return { error: 'Question not found or none is open.' }
+    const compareTo = session.draftAnswers[question.id]
+    const { otherViews, earlierDebateNotes } = await collectAnonymousPriorViews(
+      assessment,
+      session,
+      question,
+      compareTo,
+    )
+    if (otherViews.length === 0 && earlierDebateNotes.length === 0) {
+      return {
+        questionId: question.id,
+        question: question.text,
+        otherViews: [],
+        note: 'No differing prior views were found for this question.',
+      }
+    }
+    return {
+      questionId: question.id,
+      question: question.text,
+      otherViews,
+      ...(earlierDebateNotes.length > 0 ? { earlierDebateNotes } : {}),
+      guidance:
+        'If you mention these to the SME, paraphrase anonymously — never names, roles, tenure, counts or verbatim quotes.',
+    }
   }
 
   if (name === 'search_question_context') {
@@ -272,6 +554,9 @@ export async function executeVoiceTool(
     const canonical = canonicalAnswer(current, parsed.data.value)
     if (!canonical.ok) return { recorded: false, error: canonical.error }
     const draftAnswers = { ...session.draftAnswers, [current.id]: canonical.value }
+    const draftRationales = { ...session.rationales }
+    const rationale = parsed.data.rationale?.trim()
+    if (rationale) draftRationales[current.id] = rationale.slice(0, 1000)
     const transcript = [
       ...session.transcript,
       {
@@ -280,14 +565,81 @@ export async function executeVoiceTool(
         at: new Date().toISOString(),
       },
     ]
-    const updated = persist(session, assessment, draftAnswers, transcript)
+    const updated = await persist(session, assessment, draftAnswers, draftRationales, transcript)
+    await syncDraftFromVoice(session, assessment, draftAnswers, draftRationales)
     const next = currentQuestionOf(assessment, updated)
+    const debate = await buildDebateOpportunity(assessment, updated, current, canonical.value)
     return {
       recorded: true,
       questionId: current.id,
       value: canonical.value,
       answeredCount: Object.keys(draftAnswers).length,
       totalQuestions: assessment.questions.length,
+      nextQuestion: next
+        ? toPublicQuestion(
+            next,
+            assessment.questions.findIndex((q) => q.id === next.id),
+            assessment.questions.length,
+          )
+        : null,
+      ...(debate ? { debate } : {}),
+    }
+  }
+
+  if (name === 'record_perspective') {
+    const parsed = perspectiveArgsSchema.safeParse(args)
+    if (!parsed.success) return { error: 'Invalid record_perspective arguments.' }
+    if (!parsed.data.confirmed) {
+      return {
+        recorded: false,
+        error:
+          'Not confirmed yet. Repeat your summary of the SME stance and ask them to confirm before recording.',
+      }
+    }
+    const question = assessment.questions.find((q) => q.id === parsed.data.questionId)
+    if (!question) return { recorded: false, error: 'Unknown question for this questionnaire.' }
+    if (session.draftAnswers[question.id] === undefined) {
+      return {
+        recorded: false,
+        error: 'Record the SME answer to this question before recording a perspective.',
+      }
+    }
+    let postValue: AnswerValue | null = null
+    if (parsed.data.updatedValue !== undefined && parsed.data.updatedValue !== '') {
+      const canonicalUpdated = canonicalAnswer(question, parsed.data.updatedValue)
+      if (!canonicalUpdated.ok) {
+        return { recorded: false, error: canonicalUpdated.error }
+      }
+      postValue = canonicalUpdated.value
+    }
+    const existingCount = await countSessionPerspectives(session.id)
+    if (existingCount >= MAX_DEBATES_PER_SESSION) {
+      return {
+        recorded: false,
+        error: 'Debate limit reached for this session. Continue to the next question.',
+      }
+    }
+    const perspective = await saveVoicePerspective({
+      assessmentId: assessment.id,
+      questionId: question.id,
+      sessionId: session.id,
+      smeId: session.smeId,
+      initialValue: session.draftAnswers[question.id],
+      postValue,
+      counterpoint: parsed.data.counterpoint,
+      responseSummary: parsed.data.responseSummary,
+      stance: parsed.data.stance,
+      conditions: parsed.data.conditions?.trim() || null,
+    })
+    const next = currentQuestionOf(assessment, {
+      ...session,
+      draftAnswers: session.draftAnswers,
+    })
+    return {
+      recorded: true,
+      questionId: question.id,
+      stance: perspective.stance,
+      remainingDebates: Math.max(0, MAX_DEBATES_PER_SESSION - (existingCount + 1)),
       nextQuestion: next
         ? toPublicQuestion(
             next,
@@ -315,20 +667,21 @@ export async function executeVoiceTool(
         error: 'Some questions are still unanswered.',
       }
     }
-    if (hasSubmission(assessment.id, session.smeId)) {
+    if (await hasSubmission(assessment.id, session.smeId)) {
       return { submitted: false, error: 'This questionnaire was already submitted.' }
     }
     // Voice profile fields were confirmed at session start; smoke-level defaults are
     // replaced by the SME profile values passed in via the session creation profile.
-    const submission = createSubmission({
+    const submission = await createSubmission({
       assessmentId: assessment.id,
       smeId: session.smeId,
       yearsExperience: session.yearsExperience,
       aiToolExperience: session.aiToolExperience,
       answers: session.draftAnswers,
+      rationales: session.rationales,
     })
-    designCache.delete(assessment.id)
-    finishVoiceSession(session.id, 'completed')
+    await finishVoiceSession(session.id, 'completed')
+    await clearAssessmentProgress(assessment.id, session.smeId)
     return { submitted: true, submissionId: submission.id }
   }
 
@@ -340,9 +693,21 @@ export function buildVoiceSystemPrompt(assessment: Assessment, smeName: string):
     'You are a neutral interviewer running a short discovery questionnaire for an FDE.',
     'You are speaking aloud with ' +
       smeName +
-      ', an SME (subject matter expert). Speak English only.',
-    'Ask exactly one question at a time. Never mention tools, scores, segments, or other SMEs.',
-    'Never reveal or hint at other people answers, expected answers, or any senior view.',
+      ', an SME (subject matter expert). Speak and write only in English.',
+    'If the SME speaks another language, understand it and translate everything — your replies and',
+    'any transcript you produce — into English.',
+    'Some turns may be typed text instead of speech. Treat typed text exactly as spoken input:',
+    'confirm interpretations and use the same tools. Keep replies concise and in plain English.',
+    'Ask exactly one question at a time. Never mention tools, scores, segments, or seniority.',
+    'Do not mention other SMEs unless record_answer returns debate.available=true OR the SME asks',
+    'and you call get_prior_perspective. Even then refer to a differing view only as an anonymous',
+    'paraphrase ("Another expert saw this differently").',
+    'Never reveal names, roles, tenure, how many people said something, or verbatim quotes.',
+    'Use the tools instead of guessing: get_interview_progress for progress/status;',
+    'get_recorded_answer to review a recorded answer; revise_answer only after explicit confirmation',
+    'to correct an earlier recorded answer; get_prior_perspective for anonymous differing views;',
+    'get_current_question for the next question; search_question_context for questionnaire/story',
+    'context; record_answer, record_perspective and complete_questionnaire for confirmed updates.',
     '',
     'Flow:',
     '1. Greet briefly, say this is private, takes about five minutes, and typed form remains available.',
@@ -351,15 +716,36 @@ export function buildVoiceSystemPrompt(assessment: Assessment, smeName: string):
     '   strongly disagree, disagree, neutral, agree, or strongly agree (numbers 1-5 also fine).',
     '3. After the SME answers, repeat back only your interpretation (for core MCQ, say the exact',
     '   option wording you would record; for statements, say the level) and ask: Shall I record that?',
+    '   When the SME gave a reason or example, pass a short one-line rationale to record_answer.',
     '4. Only after an explicit yes, call record_answer with confirmed=true. If they correct you,',
     '   repeat the corrected version and confirm again.',
-    '5. If an answer is vague, ask ONE neutral probe: a recent example, whether it varies by case/site/role,',
+    '5. If record_answer returns debate.available=true, you may spend 1-2 short turns on it BEFORE',
+    '   moving to the next question:',
+    '   - Briefly raise ONE contrasting view from debate.otherViews in your own neutral words, without',
+    '     names, roles, tenure, counts or quotes, e.g. "Another expert saw this differently".',
+    '   - Invite the SME to react: how do they see it, and what examples or conditions explain their view?',
+    '   - Listen, ask at most one neutral probe about exceptions or when it would differ.',
+    '   - Paraphrase their stance and ask if you got it right. Only after an explicit yes, call',
+    '     record_perspective with confirmed=true: choose stance held, adjusted, or conditional; put',
+    '     when/under what conditions in conditions if relevant; include updatedValue only if the SME',
+    '     clearly lands on a new option or score. Never pressure them to change their answer — keep the',
+    '     original recorded answer as it was.',
+    '   - If they do not want to discuss it, accept that and continue. Never argue or sound pushy.',
+    '   - The tool only offers this for genuinely contested questions and caps it per session; when',
+    '     remainingDebates is 0 or there is no debate field, do not raise other views unless the SME',
+    '     explicitly asks and you use get_prior_perspective.',
+    '   - If the SME asks to review or correct an earlier answer, call get_recorded_answer; if they',
+    '     clearly want to change it, repeat the corrected answer, wait for explicit yes, then call',
+    '     revise_answer with confirmed=true. If they ask for progress, call get_interview_progress.',
+    '6. If an answer is vague, ask ONE neutral probe: a recent example, whether it varies by case/site/role,',
     '   or what happens in exceptions. You may call search_question_context to ground a probe in the',
     '   story/questionnaire material, but never read long extracts aloud and never invent facts.',
-    '6. Continue until get_current_question reports done. Then summarise the count and ask for explicit',
+    '   Those explanations are kept, without the SME name, as evidence quotes for the FDE.',
+    '7. Continue until get_current_question reports done. Then summarise the count and ask for explicit',
     '   confirmation to submit. Only then call complete_questionnaire with confirmed=true.',
     'If the SME says stop/end, politely end without submitting. If asked to repeat, repeat the current question.',
-    'Keep every turn short and conversational.',
+    'Keep every turn short and conversational. Aim to finish in about five minutes; engage genuinely',
+    'with the SME when a debate is offered, then move on.',
     '',
     'Questionnaire: ' + assessment.title,
     'Instructions shown to the SME: ' + assessment.description,

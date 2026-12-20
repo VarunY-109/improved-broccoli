@@ -1,113 +1,179 @@
-import Database from 'better-sqlite3'
-import fs from 'node:fs'
-import path from 'node:path'
+import { Pool } from 'pg'
+import type { PoolClient } from 'pg'
 import { config } from './config'
+import { logger } from './logger'
 
-fs.mkdirSync(path.dirname(config.databasePath), { recursive: true })
+// PostgreSQL (Azure Database for PostgreSQL in production, local Postgres in
+// development). Timestamps are stored as ISO-8601 text supplied by the app so
+// ordering/formatting matches the previous SQLite store exactly.
+export const pool = new Pool({
+  connectionString: config.databaseUrl,
+  max: Number(process.env.PGPOOL_MAX ?? 10),
+  ...(config.databaseSsl ? { ssl: { rejectUnauthorized: true } } : {}),
+})
 
-export const db = new Database(config.databasePath)
-db.pragma('journal_mode = WAL')
-db.pragma('foreign_keys = ON')
+pool.on('error', (error) => {
+  logger.error({ err: error }, 'postgres pool error')
+})
 
-db.exec(
-  [
-    'CREATE TABLE IF NOT EXISTS users (',
-    '  id TEXT PRIMARY KEY,',
-    '  name TEXT NOT NULL,',
-    '  email TEXT NOT NULL UNIQUE,',
-    '  password_hash TEXT NOT NULL,',
-    "  role TEXT NOT NULL CHECK (role IN ('fde', 'sme')),",
-    '  title TEXT NOT NULL,',
-    '  years_experience INTEGER,',
-    '  ai_tool_experience TEXT,',
-    "  created_at TEXT NOT NULL DEFAULT (datetime('now'))",
-    ');',
-    'CREATE TABLE IF NOT EXISTS assessments (',
-    '  id TEXT PRIMARY KEY,',
-    '  title TEXT NOT NULL,',
-    '  description TEXT NOT NULL,',
-    "  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),",
-    '  created_by TEXT NOT NULL REFERENCES users(id),',
-    "  created_at TEXT NOT NULL DEFAULT (datetime('now'))",
-    ');',
-    'CREATE TABLE IF NOT EXISTS questions (',
-    '  id TEXT PRIMARY KEY,',
-    '  assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,',
-    "  type TEXT NOT NULL CHECK (type IN ('mcq', 'statement')),",
-    '  text TEXT NOT NULL,',
-    "  options_json TEXT NOT NULL DEFAULT '[]',",
-    '  sort_order INTEGER NOT NULL',
-    ');',
-    'CREATE TABLE IF NOT EXISTS submissions (',
-    '  id TEXT PRIMARY KEY,',
-    '  assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,',
-    '  sme_id TEXT NOT NULL REFERENCES users(id),',
-    '  years_experience INTEGER NOT NULL,',
-    '  ai_tool_experience TEXT NOT NULL,',
-    "  submitted_at TEXT NOT NULL DEFAULT (datetime('now')),",
-    '  UNIQUE (assessment_id, sme_id)',
-    ');',
-    'CREATE TABLE IF NOT EXISTS voice_sessions (',
-    '  id TEXT PRIMARY KEY,',
-    '  sme_id TEXT NOT NULL REFERENCES users(id),',
-    '  assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,',
-    '  provider TEXT NOT NULL DEFAULT ' + "'gemini-live'" + ',',
-    '  model TEXT NOT NULL,',
-    '  status TEXT NOT NULL DEFAULT ' + "'active'" + ',',
-    '  current_question_id TEXT,',
-    '  years_experience INTEGER NOT NULL DEFAULT 0,',
-    "  ai_tool_experience TEXT NOT NULL DEFAULT 'basic',",
-    '  draft_answers_json TEXT NOT NULL DEFAULT ' + "'{}'" + ',',
-    '  transcript_json TEXT NOT NULL DEFAULT ' + "'[]'" + ',',
-    "  created_at TEXT NOT NULL DEFAULT (datetime('now')),",
-    "  updated_at TEXT NOT NULL DEFAULT (datetime('now')),",
-    '  ended_at TEXT',
-    ');',
-    'CREATE TABLE IF NOT EXISTS answers (',
-    '  submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,',
-    '  question_id TEXT NOT NULL,',
-    '  value_json TEXT NOT NULL,',
-    '  PRIMARY KEY (submission_id, question_id)',
-    ');',
-  ].join('\n'),
-)
+export async function initDatabase(): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('fde', 'sme')),
+      title TEXT NOT NULL,
+      years_experience INTEGER,
+      ai_tool_experience TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS assessments (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+      created_by TEXT NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL,
+      ado_story_id TEXT,
+      ado_story_title TEXT,
+      ado_source TEXT,
+      teams_meeting_id TEXT,
+      teams_meeting_title TEXT,
+      teams_source TEXT
+    );
+    CREATE TABLE IF NOT EXISTS questions (
+      id TEXT PRIMARY KEY,
+      assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
+      type TEXT NOT NULL CHECK (type IN ('mcq', 'statement')),
+      text TEXT NOT NULL,
+      options_json TEXT NOT NULL DEFAULT '[]',
+      sort_order INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS submissions (
+      id TEXT PRIMARY KEY,
+      assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
+      sme_id TEXT NOT NULL REFERENCES users(id),
+      years_experience INTEGER NOT NULL,
+      ai_tool_experience TEXT NOT NULL,
+      submitted_at TEXT NOT NULL,
+      UNIQUE (assessment_id, sme_id)
+    );
+    CREATE TABLE IF NOT EXISTS answers (
+      submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+      question_id TEXT NOT NULL,
+      value_json TEXT NOT NULL,
+      PRIMARY KEY (submission_id, question_id)
+    );
+    CREATE TABLE IF NOT EXISTS rationales (
+      submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+      question_id TEXT NOT NULL,
+      text TEXT NOT NULL,
+      PRIMARY KEY (submission_id, question_id)
+    );
+    CREATE TABLE IF NOT EXISTS voice_sessions (
+      id TEXT PRIMARY KEY,
+      sme_id TEXT NOT NULL REFERENCES users(id),
+      assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
+      title TEXT NOT NULL DEFAULT '',
+      provider TEXT NOT NULL DEFAULT 'gemini-live',
+      model TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      current_question_id TEXT,
+      years_experience INTEGER NOT NULL DEFAULT 0,
+      ai_tool_experience TEXT NOT NULL DEFAULT 'basic',
+      draft_answers_json TEXT NOT NULL DEFAULT '{}',
+      rationales_json TEXT NOT NULL DEFAULT '{}',
+      transcript_json TEXT NOT NULL DEFAULT '[]',
+      day_key TEXT NOT NULL DEFAULT '',
+      paused_at TEXT,
+      deleted_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      ended_at TEXT
+    );
+    ALTER TABLE voice_sessions
+      ADD COLUMN IF NOT EXISTS rationales_json TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE voice_sessions
+      ADD COLUMN IF NOT EXISTS day_key TEXT NOT NULL DEFAULT '';
+    ALTER TABLE voice_sessions
+      ADD COLUMN IF NOT EXISTS paused_at TEXT;
+    ALTER TABLE voice_sessions
+      ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT '';
+    ALTER TABLE voice_sessions
+      ADD COLUMN IF NOT EXISTS deleted_at TEXT;
+    CREATE TABLE IF NOT EXISTS assessment_drafts (
+      assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
+      sme_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      day_key TEXT NOT NULL,
+      current_index INTEGER NOT NULL DEFAULT 0,
+      answers_json TEXT NOT NULL DEFAULT '{}',
+      rationales_json TEXT NOT NULL DEFAULT '{}',
+      years_experience TEXT NOT NULL DEFAULT '',
+      ai_tool_experience TEXT NOT NULL DEFAULT 'basic',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (assessment_id, sme_id)
+    );
+    CREATE TABLE IF NOT EXISTS voice_perspectives (
+      id TEXT PRIMARY KEY,
+      assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
+      question_id TEXT NOT NULL,
+      session_id TEXT NOT NULL REFERENCES voice_sessions(id) ON DELETE CASCADE,
+      sme_id TEXT NOT NULL REFERENCES users(id),
+      initial_value_json TEXT NOT NULL,
+      post_value_json TEXT,
+      counterpoint TEXT NOT NULL,
+      response_summary TEXT NOT NULL,
+      stance TEXT NOT NULL CHECK (stance IN ('held', 'adjusted', 'conditional')),
+      conditions TEXT,
+      created_at TEXT NOT NULL,
+      UNIQUE (session_id, question_id)
+    );
+    CREATE TABLE IF NOT EXISTS epic_refresh_settings (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      epic_id TEXT NOT NULL,
+      interval_hours INTEGER NOT NULL CHECK (interval_hours >= 1 AND interval_hours <= 168),
+      last_refreshed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_questions_assessment_order
+      ON questions (assessment_id, sort_order);
+    CREATE INDEX IF NOT EXISTS idx_submissions_assessment ON submissions (assessment_id);
+    CREATE INDEX IF NOT EXISTS idx_answers_submission ON answers (submission_id);
+    CREATE INDEX IF NOT EXISTS idx_rationales_submission ON rationales (submission_id);
+    CREATE INDEX IF NOT EXISTS idx_voice_sessions_assessment_status
+      ON voice_sessions (assessment_id, status);
+    CREATE INDEX IF NOT EXISTS idx_voice_perspectives_assessment
+      ON voice_perspectives (assessment_id, question_id);
+  `)
+}
 
-// Additive migration for databases created before ADO story linkage existed.
-const assessmentColumnRows = db.prepare('PRAGMA table_info(assessments)').all() as {
-  name: string
-}[]
-const assessmentColumnNames = new Set(assessmentColumnRows.map((row) => row.name))
-if (!assessmentColumnNames.has('ado_story_id')) {
-  db.exec('ALTER TABLE assessments ADD COLUMN ado_story_id TEXT')
-}
-if (!assessmentColumnNames.has('ado_story_title')) {
-  db.exec('ALTER TABLE assessments ADD COLUMN ado_story_title TEXT')
-}
-if (!assessmentColumnNames.has('ado_source')) {
-  db.exec('ALTER TABLE assessments ADD COLUMN ado_source TEXT')
-}
-
-// Additive migration for voice profile columns on older databases.
-const voiceColumnRows = db.prepare('PRAGMA table_info(voice_sessions)').all() as { name: string }[]
-const voiceColumnNames = new Set(voiceColumnRows.map((row) => row.name))
-if (!voiceColumnNames.has('years_experience')) {
-  db.exec('ALTER TABLE voice_sessions ADD COLUMN years_experience INTEGER NOT NULL DEFAULT 0')
-}
-if (!voiceColumnNames.has('ai_tool_experience')) {
-  db.exec("ALTER TABLE voice_sessions ADD COLUMN ai_tool_experience TEXT NOT NULL DEFAULT 'basic'")
+export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const result = await fn(client)
+    await client.query('COMMIT')
+    return result
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
+  }
 }
 
-// Additive migration for Teams meeting linkage on assessments.
-const assessmentColumnRowsForTeams = db.prepare('PRAGMA table_info(assessments)').all() as {
-  name: string
-}[]
-const assessmentColumnNamesForTeams = new Set(assessmentColumnRowsForTeams.map((row) => row.name))
-if (!assessmentColumnNamesForTeams.has('teams_meeting_id')) {
-  db.exec('ALTER TABLE assessments ADD COLUMN teams_meeting_id TEXT')
+export async function checkDatabase(): Promise<boolean> {
+  try {
+    await pool.query('SELECT 1')
+    return true
+  } catch {
+    return false
+  }
 }
-if (!assessmentColumnNamesForTeams.has('teams_meeting_title')) {
-  db.exec('ALTER TABLE assessments ADD COLUMN teams_meeting_title TEXT')
-}
-if (!assessmentColumnNamesForTeams.has('teams_source')) {
-  db.exec('ALTER TABLE assessments ADD COLUMN teams_source TEXT')
+
+export async function closeDatabase(): Promise<void> {
+  await pool.end()
 }

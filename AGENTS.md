@@ -5,6 +5,7 @@ linting, and style rules for the language/framework chosen for that folder.
 Do not write code in a style the toolchain would reject.
 
 ## frontend/ — React (decided)
+
 Stack: React + TypeScript + Vite + Material UI (`frontend/package.json`).
 Design system: MUI theme in `frontend/src/theme.ts` — warm paper (`#f5f1e8`), deep pine primary (`#1d4a44`), clay secondary (`#bc6c25`); Fraunces serif headings + Public Sans body (loaded in `index.html`). Prefer MUI components (`Paper`, `TextField`, `RadioGroup`, `Chip`, `Alert`, icons from `@mui/icons-material`) over hand-rolled CSS; note installed MUI is v9 — `Stack` layout props (`alignItems`, `justifyContent`, `flexWrap`) go in `sx`, and `ListItemText` styling uses `slotProps`.
 
@@ -27,21 +28,24 @@ Rebuild/run: `docker build -t project1-frontend:latest .` then
 — app at http://localhost:5173/ (healthcheck: http://localhost:5173/healthz).
 
 ## AI layer — OpenRouter (decided)
-- Model: `meta/muse-ember-1.1:free` via OpenRouter (`POST https://openrouter.ai/api/v1/chat/completions`).
+
+- Model: `meta/muse-ember-1.1` via OpenRouter (`POST https://openrouter.ai/api/v1/chat/completions`).
 - Config lives only in the project-root `.env` (gitignored): `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `OPENROUTER_MODEL`. See `.env.example` for names/placeholders — never commit the real key.
 - The key is server-side only: backend code reads it from `.env`; never expose it in the React frontend (no `VITE_*` key) or it will ship in the browser bundle.
 - Note: this is a reasoning model — it can spend many tokens reasoning before answering, so allow a generous `max_tokens` (and optionally `reasoning: { effort: "low" }`) in AI calls.
 
 ## backend/ — Node.js + TypeScript (decided)
-Stack: Express + TypeScript (strict) + SQLite via better-sqlite3 (`backend/package.json`, `backend/src/`).
+
+Stack: Express + TypeScript (strict) + PostgreSQL via `pg` (async repository in `backend/src/store.ts`) + Redis via `ioredis` for shared state (`backend/package.json`, `backend/src/`). Local dev: Postgres+Redis via `docker-compose.local.yml` (apps run on the host); production: 2 Azure Container Apps + Azure Database for PostgreSQL + Azure Cache — see `infra/azure-container-apps.md`. Legacy SQLite data was migrated with `backend/scripts/migrate-sqlite-to-postgres.ts` (better-sqlite3 is dev-only for that script).
 
 - Formatter: Prettier (`backend/.prettierrc.json`, same style as frontend). Run `npm run format`.
 - Linter: ESLint with typescript-eslint (`backend/eslint.config.mjs`). Run `npm run lint`.
 - TypeScript: `strict`, `noUnusedLocals`/`noUnusedParameters` (`backend/tsconfig.json`). Run `npm run typecheck`.
 - Structure: `src/server.ts` (entry) → `src/app.ts` (Express setup) → `src/routes/` (auth, assessments, ai),
-  `src/auth.ts` (JWT + role guards), `src/store.ts` (SQLite repositories + seed),
-  `src/db.ts` (schema), `src/config.ts` (env: root `.env` shared secrets + `backend/.env`).
-- Database: SQLite file (`DATABASE_PATH`, default `backend/data/project1.sqlite`; Docker volume `/app/data`).
+  `src/auth.ts` (JWT + role guards), `src/store.ts` (Postgres repositories + seed),
+  `src/db.ts` (pg pool + schema), `src/sharedState.ts` (Redis tickets/rate-limits/caches),
+  `src/config.ts` (env: root `.env` shared secrets + `backend/.env`).
+- Database: PostgreSQL (`DATABASE_URL`; local default matches `docker-compose.local.yml`, Azure Flexible Server in production with `DATABASE_SSL=true`). Schema is created idempotently at boot (`src/db.ts`); seeding runs under a Postgres advisory lock so concurrent replicas cannot double-seed. Shared state (voice tickets, login rate limit 10/15min, ADO design cache): Redis when `REDIS_URL` is set, bounded in-memory fallback for single-instance local dev (`src/sharedState.ts`).
 - ADO integration (`backend/src/ado/`): Epic → Feature → User Story hierarchy, story design packet
   (fields, comments, attachments with extracted text). Real mode uses Azure DevOps REST APIs
   (`ADO_BASE_URL`/`ADO_ORGANIZATION`/`ADO_PROJECT`/`ADO_PAT` in `backend/.env`, PAT server-side only:
@@ -79,14 +83,14 @@ Stack: Express + TypeScript (strict) + SQLite via better-sqlite3 (`backend/packa
   No secrets in code (environment variables only).
 - Commands (in `backend/`): `npm run dev`, `npm run format`, `npm run lint`, `npm run typecheck`, `npm run build`.
 
-Docker (separate containers):
-- Backend: `docker build -t project1-backend:latest .` (in `backend/`), then
-  `docker run -d --name project1-backend --restart unless-stopped -p 4000:4000 -v project1-backend-data:/app/data --env-file backend/.env --env-file .env project1-backend:latest`
-  — API at http://localhost:4000/health. The named volume keeps the SQLite database across container recreation.
-- Frontend: rebuild as before; it calls the API at `VITE_API_BASE_URL` (default http://localhost:4000) —
-  app at http://localhost:5173/. Login portals: `/login` (choose FDE or SME) → `/fde` or `/sme` dashboards.
+Deployment (2 containers + managed services; details in `infra/azure-container-apps.md`):
+
+- Backend container (`backend/Dockerfile`, `node dist/server.js`, non-root): env `NODE_ENV=production` (boot fails without a 32+ char `JWT_SECRET`), `DATABASE_URL`, `REDIS_URL`, `CORS_ORIGIN=<ui origin>`. `GET /health` checks Postgres + Redis and 503s when either is down; SIGTERM drains HTTP/WebSockets before releasing pools.
+- Frontend container (`frontend/Dockerfile`, nginx): `VITE_API_BASE_URL` is a **build-time** arg (backend FQDN) — app at the frontend ingress FQDN, `/healthz` for probes. Login portals: `/login` (choose FDE or SME) → `/fde` or `/sme` dashboards.
+- Local: `docker compose -f docker-compose.local.yml up -d` for Postgres+Redis only, apps via `npm run dev` on the host.
 
 ## Both
+
 - Indent/formatting as prescribed by each folder's formatter above.
 - Descriptive names, concise comments only where intent is not obvious.
 - Keep changes small and consistent with surrounding code.

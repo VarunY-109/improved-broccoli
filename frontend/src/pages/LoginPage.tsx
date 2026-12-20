@@ -8,7 +8,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { ThemeModeToggle } from '../components/ThemeModeToggle'
-import { MonoLabel, Panel, SignalMark, Stamp } from '../components/ui'
+import { MonoLabel, Panel, SignalMark } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { dashboardPathForRole } from '../lib/api'
 import { colors, fonts, shadows } from '../theme'
@@ -92,19 +92,17 @@ export function LoginPage() {
       sx={{
         minHeight: '100vh',
         display: 'grid',
-        gridTemplateColumns: { xs: '1fr', lg: '1.1fr 0.9fr' },
+        gridTemplateColumns: { xs: '1fr', md: '1fr 1fr', lg: '1.15fr 0.85fr' },
         bgcolor: 'background.default',
       }}
     >
       <Box
         sx={{
-          position: 'relative',
           display: 'flex',
           flexDirection: 'column',
           px: { xs: 3, sm: 6, md: 8, xl: 10 },
-          py: { xs: 4, md: 6 },
-          minHeight: { xs: 'auto', lg: '100vh' },
-          overflow: 'hidden',
+          py: { xs: 3, md: 5 },
+          minHeight: { xs: 'auto', md: '100vh' },
         }}
       >
         <Stack
@@ -112,87 +110,76 @@ export function LoginPage() {
           sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
         >
           <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-            <SignalMark size={38} />
+            <SignalMark size={32} />
             <Box>
               <Typography
                 sx={{
                   fontFamily: fonts.display,
-                  fontSize: 25,
-                  fontWeight: 800,
-                  lineHeight: 1,
+                  fontSize: 19,
+                  fontWeight: 700,
+                  lineHeight: 1.1,
                   letterSpacing: '-0.02em',
                   color: colors.ink,
                 }}
               >
                 Expert<span style={{ color: colors.spruce }}>Signal</span>
               </Typography>
-              <MonoLabel sx={{ fontSize: 9, letterSpacing: '0.1em', mt: 0.25 }}>
+              <MonoLabel sx={{ fontSize: 8.5, letterSpacing: '0.1em', mt: 0.25 }}>
                 Private expert research
               </MonoLabel>
             </Box>
           </Stack>
-          <Box
-            sx={{
-              display: { xs: 'none', sm: 'inline-flex' },
-              alignItems: 'center',
-              gap: 0.75,
-              px: 1.25,
-              py: 0.4,
-              borderRadius: '999px',
-              bgcolor: colors.successSoft,
-              border: '1px solid',
-              borderColor: colors.borderSoft,
-            }}
-          >
-            <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: colors.success }} />
-            <Typography sx={{ fontSize: 11.5, fontWeight: 500, color: colors.success }}>
-              Demo workspace online
-            </Typography>
-          </Box>
-          <ThemeModeToggle />
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
+            <Box
+              sx={{
+                display: { xs: 'none', sm: 'inline-flex' },
+                alignItems: 'center',
+                gap: 0.75,
+                px: 1.1,
+                py: 0.35,
+                borderRadius: '999px',
+                bgcolor: colors.successSoft,
+                border: '1px solid',
+                borderColor: colors.borderSoft,
+              }}
+            >
+              <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: colors.success }} />
+              <Typography sx={{ fontSize: 11.5, fontWeight: 500, color: colors.success }}>
+                Demo workspace online
+              </Typography>
+            </Box>
+            <ThemeModeToggle />
+          </Stack>
         </Stack>
 
-        <Box sx={{ mt: { xs: 6, md: 9 }, maxWidth: 720 }}>
-          <MonoLabel color="primary.main" sx={{ fontSize: 11 }}>
+        <Box sx={{ mt: { xs: 6, md: 10 }, maxWidth: 620 }}>
+          <MonoLabel color="primary.main" sx={{ fontSize: 10.5 }}>
             Independent expert interviews
           </MonoLabel>
           <Typography
             component="h1"
             sx={{
               fontFamily: fonts.display,
-              fontSize: { xs: 42, sm: 58, md: 68, xl: 76 },
-              fontWeight: 800,
-              lineHeight: 1.02,
-              letterSpacing: '-0.025em',
+              fontSize: { xs: 34, sm: 44, md: 52 },
+              fontWeight: 600,
+              lineHeight: 1.08,
+              letterSpacing: '-0.03em',
               color: colors.ink,
-              mt: 2,
-              maxWidth: '13ch',
+              mt: 1.5,
+              maxWidth: '14ch',
             }}
           >
             Every expert hears a{' '}
-            <Box
-              component="span"
-              sx={{
-                display: 'inline-block',
-                fontStyle: 'italic',
-                bgcolor: colors.lime,
-                color: '#141024',
-                px: 1.1,
-                borderRadius: '12px',
-                border: '2px solid ' + colors.ink,
-                boxShadow: '4px 4px 0 0 ' + colors.shadow,
-                transform: 'rotate(-1.5deg)',
-              }}
-            >
+            <Box component="span" sx={{ color: 'primary.main' }}>
               different
             </Box>{' '}
             signal.
           </Typography>
           <Typography
             sx={{
-              mt: 3,
-              maxWidth: '56ch',
-              fontSize: { xs: 15.5, md: 17 },
+              mt: 2.5,
+              maxWidth: '54ch',
+              fontSize: { xs: 14.5, md: 16 },
               lineHeight: 1.7,
               color: 'text.secondary',
             }}
@@ -203,49 +190,54 @@ export function LoginPage() {
           </Typography>
         </Box>
 
-        <Panel sx={{ mt: { xs: 4.5, md: 6 }, maxWidth: 720 }}>
+        <Box
+          sx={{
+            mt: { xs: 4, md: 6 },
+            maxWidth: 620,
+            borderTop: '1px solid',
+            borderColor: 'divider',
+          }}
+        >
           {methodSteps.map((step, index) => (
             <Box
               key={step.title}
               sx={{
                 display: 'grid',
-                gridTemplateColumns: '32px 1fr',
+                gridTemplateColumns: '28px 1fr',
                 gap: { xs: 1.5, sm: 2 },
-                px: { xs: 2.25, sm: 3 },
-                py: 2.25,
-                borderBottom: index < methodSteps.length - 1 ? '1px solid' : 'none',
+                py: 2,
+                borderBottom: '1px solid',
                 borderColor: 'divider',
               }}
             >
               <Box
                 aria-hidden
                 sx={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: '9px',
-                  bgcolor: index === 1 ? colors.brand : colors.spruce,
-                  color: index === 1 ? '#141024' : '#ffffff',
-                  border: '1.5px solid ' + colors.ink,
+                  width: 26,
+                  height: 26,
+                  borderRadius: '6px',
+                  bgcolor: colors.spruceSoft,
+                  color: colors.spruceDark,
                   display: 'grid',
                   placeItems: 'center',
                   fontFamily: fonts.mono,
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  mt: 0.25,
+                  fontSize: 10.5,
+                  fontWeight: 500,
+                  mt: 0.15,
                 }}
               >
                 0{index + 1}
               </Box>
               <Box>
-                <Typography sx={{ fontWeight: 600, fontSize: 15, lineHeight: 1.35 }}>
+                <Typography sx={{ fontWeight: 600, fontSize: 14, lineHeight: 1.35 }}>
                   {step.title}
                 </Typography>
                 <Typography
                   sx={{
-                    mt: 0.5,
+                    mt: 0.35,
                     color: 'text.secondary',
-                    fontSize: 13.5,
-                    lineHeight: 1.7,
+                    fontSize: 13,
+                    lineHeight: 1.65,
                     maxWidth: '54ch',
                   }}
                 >
@@ -254,65 +246,35 @@ export function LoginPage() {
               </Box>
             </Box>
           ))}
-        </Panel>
+        </Box>
 
         <Box sx={{ flexGrow: 1 }} />
-        <MonoLabel
+        <Typography
           sx={{
             mt: { xs: 5, md: 7 },
-            fontSize: 9.5,
-            letterSpacing: '0.08em',
+            fontSize: 11.5,
             color: 'text.disabled',
           }}
         >
-          A private instrument for FDEs and SMEs · No group call required
-        </MonoLabel>
+          A private workspace for FDEs and SMEs · No group call required
+        </Typography>
       </Box>
 
       <Box
         component="aside"
         sx={{
-          position: 'relative',
           bgcolor: colors.surfaceSubtle,
-          borderLeft: { lg: '1.5px solid' },
-          borderColor: { lg: colors.ink },
+          borderLeft: { md: '1px solid' },
+          borderColor: { md: colors.borderSoft },
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           px: { xs: 2.5, sm: 5, md: 6 },
           py: { xs: 6, md: 8 },
-          overflow: 'hidden',
         }}
       >
-        <Box
-          aria-hidden
-          sx={{
-            position: 'absolute',
-            top: -120,
-            right: -120,
-            width: 320,
-            height: 320,
-            borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(91,61,245,0.22) 0%, rgba(91,61,245,0) 68%)',
-            pointerEvents: 'none',
-          }}
-        />
-        <Box
-          aria-hidden
-          sx={{
-            position: 'absolute',
-            bottom: -140,
-            left: -110,
-            width: 300,
-            height: 300,
-            borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(255,90,31,0.18) 0%, rgba(255,90,31,0) 70%)',
-            pointerEvents: 'none',
-          }}
-        />
-
-        <Box sx={{ position: 'relative', width: 'min(430px, 100%)', zIndex: 1 }}>
-          <Panel sx={{ p: { xs: 2.5, sm: 3.5 }, boxShadow: shadows.raised, overflow: 'visible' }}>
+        <Box sx={{ width: 'min(400px, 100%)' }}>
+          <Panel sx={{ p: { xs: 2.5, sm: 3 }, boxShadow: shadows.raised }}>
             <Stack
               direction="row"
               sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
@@ -322,19 +284,32 @@ export function LoginPage() {
                 <Typography
                   sx={{
                     fontFamily: fonts.display,
-                    fontSize: { xs: 26, md: 30 },
-                    fontWeight: 800,
-                    letterSpacing: '-0.015em',
-                    lineHeight: 1.12,
-                    mt: 0.5,
+                    fontSize: { xs: 21, md: 24 },
+                    fontWeight: 600,
+                    letterSpacing: '-0.02em',
+                    lineHeight: 1.2,
+                    mt: 0.4,
                   }}
                 >
                   Sign in to your workspace
                 </Typography>
               </Box>
-              <Stamp label="Demo" color={colors.brand} solid sx={{ flexShrink: 0 }} />
+              <Box
+                sx={{
+                  px: 1,
+                  py: 0.25,
+                  borderRadius: '999px',
+                  bgcolor: colors.spruceSoft,
+                  color: colors.spruceDark,
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  flexShrink: 0,
+                }}
+              >
+                Demo
+              </Box>
             </Stack>
-            <Typography sx={{ color: 'text.secondary', mt: 1, fontSize: 13, lineHeight: 1.65 }}>
+            <Typography sx={{ color: 'text.secondary', mt: 1, fontSize: 13, lineHeight: 1.6 }}>
               FDE and SME accounts are separate. Choose the portal you were issued.
             </Typography>
 
@@ -345,12 +320,12 @@ export function LoginPage() {
                 mt: 2.5,
                 display: 'grid',
                 gridTemplateColumns: '1fr 1fr',
-                gap: 1,
+                gap: 0.5,
                 p: 0.5,
                 bgcolor: colors.surfaceTint,
                 border: '1px solid',
                 borderColor: colors.borderSoft,
-                borderRadius: '999px',
+                borderRadius: '8px',
               }}
             >
               {(Object.keys(portals) as Role[]).map((key) => {
@@ -369,16 +344,15 @@ export function LoginPage() {
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 1.1,
-                      p: 1.25,
-                      borderRadius: '999px',
-                      border: '1.5px solid',
-                      borderColor: active ? colors.spruce : 'transparent',
+                      gap: 1,
+                      p: 1.1,
+                      borderRadius: '6px',
+                      border: '1px solid',
+                      borderColor: active ? colors.borderSoft : 'transparent',
                       bgcolor: active ? colors.surface : 'transparent',
                       color: active ? colors.spruceDeep : 'text.primary',
-                      boxShadow: active ? '3px 3px 0 0 ' + colors.shadow : 'none',
-                      transition:
-                        'background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease',
+                      boxShadow: active ? '0 1px 2px rgba(15, 23, 42, 0.08)' : 'none',
+                      transition: 'background-color 140ms ease, border-color 140ms ease',
                       '&:hover': { bgcolor: active ? colors.surface : colors.surfaceTint },
                       '&:focus-visible': {
                         outline: '2px solid',
@@ -388,13 +362,13 @@ export function LoginPage() {
                     }}
                   >
                     <Icon
-                      sx={{ fontSize: 20, color: active ? 'primary.main' : 'text.secondary' }}
+                      sx={{ fontSize: 19, color: active ? 'primary.main' : 'text.secondary' }}
                     />
                     <Box sx={{ textAlign: 'left', minWidth: 0 }}>
-                      <Typography sx={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.2 }}>
+                      <Typography sx={{ fontWeight: 600, fontSize: 13, lineHeight: 1.2 }}>
                         {item.name}
                       </Typography>
-                      <Typography sx={{ fontSize: 11, color: 'text.secondary', mt: 0.2 }}>
+                      <Typography sx={{ fontSize: 11, color: 'text.secondary', mt: 0.15 }}>
                         {item.note}
                       </Typography>
                     </Box>
@@ -459,7 +433,7 @@ export function LoginPage() {
 
             <Box
               sx={{
-                mt: 2.5,
+                mt: 2.25,
                 pt: 1.75,
                 borderTop: '1px solid',
                 borderColor: 'divider',
@@ -470,19 +444,16 @@ export function LoginPage() {
               }}
             >
               <MonoLabel sx={{ fontSize: 9 }}>Demo credentials pre-filled</MonoLabel>
-              <MonoLabel sx={{ fontSize: 9, color: 'text.disabled' }}>
-                Scoped token session
-              </MonoLabel>
+              <MonoLabel sx={{ fontSize: 9 }}>Scoped token session</MonoLabel>
             </Box>
           </Panel>
-
           <Typography
             sx={{
               mt: 2,
-              fontSize: 11.5,
-              lineHeight: 1.65,
-              color: 'text.disabled',
               textAlign: 'center',
+              fontSize: 11.5,
+              lineHeight: 1.6,
+              color: 'text.secondary',
             }}
           >
             Demo accounts only. Real sign-up and password reset arrive in a later iteration.

@@ -35,6 +35,7 @@ async function getGraphToken(): Promise<string> {
   const response = await fetch(
     'https://login.microsoftonline.com/' + config.teams.tenantId + '/oauth2/v2.0/token',
     {
+      signal: AbortSignal.timeout(15_000),
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body,
@@ -61,6 +62,7 @@ async function getGraphToken(): Promise<string> {
 async function graphJson<T>(path: string): Promise<T> {
   const token = await getGraphToken()
   const response = await fetch('https://graph.microsoft.com/v1.0' + path, {
+    signal: AbortSignal.timeout(20_000),
     headers: { Authorization: 'Bearer ' + token },
   })
   const json = (await response.json().catch(() => null)) as

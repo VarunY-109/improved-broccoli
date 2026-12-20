@@ -3,6 +3,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { requireAuth, signToken } from '../auth'
 import { HttpError } from '../errors'
+import { hitLoginRateLimit } from '../sharedState'
 import { findUserByEmail, toPublicUser } from '../store'
 
 const loginSchema = z.object({
@@ -12,12 +13,16 @@ const loginSchema = z.object({
 
 export const authRouter = Router()
 
-authRouter.post('/login', (req, res, next) => {
+authRouter.post('/login', async (req, res, next) => {
   try {
     const { email, password } = loginSchema.parse(req.body)
-    const user = findUserByEmail(email)
-    // Same message for unknown email and wrong password: do not leak which one failed.
-    if (!user || !bcrypt.compareSync(password, user.passwordHash)) {
+    if (await hitLoginRateLimit((req.ip ?? 'unknown') + ':' + email.toLowerCase())) {
+      throw new HttpError(429, 'Too many login attempts. Please wait and try again.')
+    }
+    const user = await findUserByEmail(email)
+    // Same message for unknown email/wrong password either way: do not leak which one failed.
+    // bcryptjs is async here so a login burst does not block the event loop.
+    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
       throw new HttpError(401, 'Invalid email or password')
     }
     const publicUser = toPublicUser(user)
@@ -32,6 +37,5 @@ authRouter.get('/me', requireAuth, (req, res) => {
 })
 
 authRouter.post('/logout', requireAuth, (_req, res) => {
-  // Stateless JWT: the client discards the token. Kept for a clean logout contract.
   res.json({ ok: true })
 })

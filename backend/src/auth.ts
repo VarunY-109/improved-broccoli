@@ -12,16 +12,16 @@ export function signToken(user: PublicUser): string {
   })
 }
 
-export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
-  const header = req.header('Authorization')
-  if (!header || !header.startsWith('Bearer ')) {
-    next(new HttpError(401, 'Missing or invalid Authorization header'))
-    return
-  }
+export async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
+    const header = req.header('Authorization')
+    if (!header || !header.startsWith('Bearer ')) {
+      next(new HttpError(401, 'Missing or invalid Authorization header'))
+      return
+    }
     const payload = jwt.verify(header.slice('Bearer '.length), config.jwtSecret)
     const userId = typeof payload === 'object' && payload !== null ? String(payload.sub ?? '') : ''
-    const storedUser = userId ? findUserById(userId) : undefined
+    const storedUser = userId ? await findUserById(userId) : undefined
     if (!storedUser) {
       next(new HttpError(401, 'Invalid token'))
       return
