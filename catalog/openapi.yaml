@@ -1,0 +1,382 @@
+openapi: 3.0.3
+info:
+  title: ExpertSignal API
+  version: 1.0.0
+  description: |
+    REST API for ExpertSignal (Improved Broccoli), a private expert interview workspace.
+    FDE users build and publish assessments from Azure DevOps stories or Teams meeting insights;
+    SME users answer via typed forms or the optional Gemini Live voice interview.
+servers:
+  - url: http://localhost:4000
+    description: Local backend
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Assessments
+  - name: AI
+  - name: Azure DevOps
+  - name: Microsoft Teams
+  - name: Voice
+paths:
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in as FDE or SME
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        '200':
+          description: JWT token and public user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                  user:
+                    $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the current user
+      responses:
+        '200':
+          description: Current user
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out
+      responses:
+        '200':
+          description: Logged out
+  /api/assessments:
+    get:
+      tags: [Assessments]
+      summary: List assessments visible to the current user
+      responses:
+        '200':
+          description: Assessment list
+    post:
+      tags: [Assessments]
+      summary: Create an assessment (FDE only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAssessment'
+      responses:
+        '201':
+          description: Created assessment
+  /api/assessments/{id}:
+    get:
+      tags: [Assessments]
+      summary: Get an assessment by ID
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Assessment
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/assessments/{id}/submit:
+    post:
+      tags: [Assessments]
+      summary: Submit an SME perspective (SME only)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Submission result
+  /api/assessments/{id}/draft:
+    get:
+      tags: [Assessments]
+      summary: Get the current SME draft (SME only)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Draft answers
+    put:
+      tags: [Assessments]
+      summary: Save the current SME draft (SME only)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Saved draft
+    delete:
+      tags: [Assessments]
+      summary: Clear the current SME draft (SME only)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Draft cleared
+  /api/assessments/{id}/summary:
+    get:
+      tags: [Assessments]
+      summary: Compare SME perspectives and agreement (FDE only)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Assessment summary
+  /api/ai/ping:
+    post:
+      tags: [AI]
+      summary: Verify the OpenRouter connection (FDE only)
+      responses:
+        '200':
+          description: Model response
+  /api/ai/generate-questionnaire:
+    post:
+      tags: [AI]
+      summary: Generate a questionnaire draft from process title and context (FDE only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [processTitle, processContext]
+              properties:
+                processTitle:
+                  type: string
+                processContext:
+                  type: string
+      responses:
+        '200':
+          description: Generated questions
+  /api/ado/hierarchy:
+    get:
+      tags: [Azure DevOps]
+      summary: Fetch the Epic → Feature → User Story hierarchy
+      responses:
+        '200':
+          description: Work-item hierarchy
+  /api/ado/epics/{id}:
+    get:
+      tags: [Azure DevOps]
+      summary: Fetch a single epic with children
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Epic details
+  /api/ado/epic-refresh:
+    get:
+      tags: [Azure DevOps]
+      summary: Read Azure DevOps refresh configuration
+      responses:
+        '200':
+          description: Refresh configuration
+    put:
+      tags: [Azure DevOps]
+      summary: Update Azure DevOps refresh configuration (FDE only)
+      responses:
+        '200':
+          description: Updated configuration
+    delete:
+      tags: [Azure DevOps]
+      summary: Clear Azure DevOps cached data (FDE only)
+      responses:
+        '204':
+          description: Cache cleared
+  /api/ado/stories/{id}/design:
+    get:
+      tags: [Azure DevOps]
+      summary: Extract a story design packet (fields, comments, attachments)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Story design packet
+  /api/ado/stories/{id}/generate-questionnaire:
+    post:
+      tags: [Azure DevOps]
+      summary: Generate a questionnaire from an Azure DevOps story (FDE only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Generated questionnaire
+  /api/teams/meetings:
+    get:
+      tags: [Microsoft Teams]
+      summary: List meetings with AI insights
+      responses:
+        '200':
+          description: Meeting list
+  /api/teams/meetings/{id}/insights:
+    get:
+      tags: [Microsoft Teams]
+      summary: Fetch meeting AI insights (notes and action items only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Meeting insights
+  /api/teams/meetings/{id}/generate-questionnaire:
+    post:
+      tags: [Microsoft Teams]
+      summary: Generate a questionnaire from a Teams meeting summary (FDE only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Generated questionnaire
+  /api/voice/sessions:
+    get:
+      tags: [Voice]
+      summary: List voice sessions for the current user
+      responses:
+        '200':
+          description: Voice sessions
+    post:
+      tags: [Voice]
+      summary: Create a voice session and mint a one-time ticket (SME only)
+      responses:
+        '201':
+          description: Voice session with ticket
+        '503':
+          $ref: '#/components/responses/Error'
+  /api/voice/sessions/{id}:
+    get:
+      tags: [Voice]
+      summary: Get a voice session and transcript
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Voice session
+    patch:
+      tags: [Voice]
+      summary: Update voice session answers
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Updated session
+    delete:
+      tags: [Voice]
+      summary: Delete a voice session
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Deleted
+  /api/voice/sessions/{id}/end:
+    post:
+      tags: [Voice]
+      summary: End a voice session and persist confirmed answers
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Ended session
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Error:
+      description: Error response
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum: [fde, sme]
+    CreateAssessment:
+      type: object
+      required: [title, description, questions]
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [draft, published]
+        questions:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              type:
+                type: string
+                enum: [mcq, statement]
+              text:
+                type: string
+              options:
+                type: array
+                items:
+                  type: string
+        adoStoryId:
+          type: string
+        teamsMeetingId:
+          type: string

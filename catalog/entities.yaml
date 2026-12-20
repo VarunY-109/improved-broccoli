@@ -1,0 +1,125 @@
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: expertsignal
+  description: ExpertSignal — private expert interview and assessment platform for FDE and SME workflows.
+  tags:
+    - expert-interviews
+    - assessments
+    - ai
+spec:
+  type: product
+  owner: user:default/varuny-109
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: expertsignal-postgres
+  description: PostgreSQL database storing users, assessments, questions, submissions, answers, and voice transcripts.
+  tags:
+    - postgres
+    - database
+    - azure
+spec:
+  type: database
+  owner: user:default/varuny-109
+  system: expertsignal
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: expertsignal-redis
+  description: Redis shared state for voice session tickets, login rate limiting, and ADO design caches (in-memory fallback when unset).
+  tags:
+    - redis
+    - cache
+    - azure
+spec:
+  type: cache
+  owner: user:default/varuny-109
+  system: expertsignal
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: openrouter-ai
+  description: OpenRouter LLM API (meta/muse-ember-1.1) used server-side for questionnaire generation and ADO/Teams summarization.
+  links:
+    - title: OpenRouter
+      url: https://openrouter.ai/docs
+  tags:
+    - ai
+    - llm
+    - external-api
+spec:
+  type: ai-service
+  owner: user:default/varuny-109
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: google-gemini-live
+  description: Google Gemini Live speech-to-speech API used by the optional SME voice interview bridge.
+  links:
+    - title: Gemini API
+      url: https://ai.google.dev/gemini-api/docs
+  tags:
+    - ai
+    - voice
+    - external-api
+spec:
+  type: ai-service
+  owner: user:default/varuny-109
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: azure-devops
+  description: Azure DevOps work-item hierarchy, comments, and attachment extraction for Epic → Feature → User Story context.
+  links:
+    - title: Azure DevOps
+      url: https://dev.azure.com
+  tags:
+    - azure-devops
+    - external-api
+spec:
+  type: external-service
+  owner: user:default/varuny-109
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: microsoft-teams
+  description: Microsoft Graph / Teams Meeting AI Insights API for facilitator summaries and action items.
+  links:
+    - title: Microsoft Graph Docs
+      url: https://learn.microsoft.com/graph/api/resources/meeting-ai-insights
+  tags:
+    - microsoft-teams
+    - microsoft-graph
+    - external-api
+spec:
+  type: external-service
+  owner: user:default/varuny-109
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: expertsignal-api
+  description: ExpertSignal REST API for authentication, assessments, AI questionnaire generation, ADO/Teams integrations, and voice interview sessions.
+  annotations:
+    github.com/project-slug: VarunY-109/improved-broccoli
+  links:
+    - title: OpenAPI Specification
+      url: https://github.com/VarunY-109/improved-broccoli/blob/main/catalog/openapi.yaml
+  tags:
+    - rest
+    - openapi
+    - express
+spec:
+  type: openapi
+  lifecycle: experimental
+  owner: user:default/varuny-109
+  system: expertsignal
+  definition:
+    $text: ./openapi.yaml

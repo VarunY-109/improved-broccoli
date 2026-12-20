@@ -5,9 +5,12 @@ metadata:
   description: ExpertSignal — private expert interview workspace with FDE/SME dashboards, AI questionnaire generation, Teams/ADO integrations, and voice mode.
   annotations:
     github.com/project-slug: VarunY-109/improved-broccoli
+    backstage.io/techdocs-ref: dir:.
   links:
     - title: GitHub Repository
       url: https://github.com/VarunY-109/improved-broccoli
+    - title: Documentation Source
+      url: https://github.com/VarunY-109/improved-broccoli/tree/main/docs
   tags:
     - react
     - typescript
@@ -15,7 +18,20 @@ metadata:
     - postgres
     - redis
     - ai
+    - voice
+    - azure-devops
+    - microsoft-teams
 spec:
   type: service
   lifecycle: experimental
   owner: user:default/varuny-109
+  system: expertsignal
+  providesApis:
+    - expertsignal-api
+  dependsOn:
+    - resource:default/expertsignal-postgres
+    - resource:default/expertsignal-redis
+    - resource:default/openrouter-ai
+    - resource:default/google-gemini-live
+    - resource:default/azure-devops
+    - resource:default/microsoft-teams
