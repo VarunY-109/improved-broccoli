@@ -67,7 +67,7 @@ export function AppHeader() {
           backgroundImage: 'none',
           color: colors.ink,
           borderBottom: '1px solid',
-          borderColor: colors.borderSoft,
+          borderColor: colors.ink,
           zIndex: (theme) => theme.zIndex.appBar,
         }}
       >
@@ -92,14 +92,14 @@ export function AppHeader() {
               <Typography
                 sx={{
                   fontFamily: fonts.display,
-                  fontSize: 19,
-                  fontWeight: 700,
-                  lineHeight: 1.1,
-                  letterSpacing: '-0.02em',
+                  fontSize: 21,
+                  fontWeight: 600,
+                  lineHeight: 1,
+                  letterSpacing: '-0.025em',
                   color: colors.ink,
                 }}
               >
-                Expert<span style={{ color: colors.spruce }}>Signal</span>
+                Expert<span style={{ color: colors.brand, fontStyle: 'italic' }}>Signal</span>
               </Typography>
               <MonoLabel
                 sx={{
@@ -132,16 +132,15 @@ export function AppHeader() {
             >
               <Box
                 sx={{
-                  px: 1,
-                  py: 0.25,
-                  borderRadius: '6px',
-                  bgcolor: colors.spruceSoft,
-                  color: colors.spruceDark,
-                  border: '1px solid ' + colors.borderSoft,
-                  fontFamily: fonts.sans,
-                  fontSize: 10.5,
-                  fontWeight: 600,
-                  letterSpacing: '0.04em',
+                  px: 0.9,
+                  py: 0.2,
+                  borderRadius: '2px',
+                  bgcolor: colors.spruce,
+                  color: '#faf7ee',
+                  fontFamily: fonts.mono,
+                  fontSize: 10,
+                  fontWeight: 500,
+                  letterSpacing: '0.08em',
                   textTransform: 'uppercase',
                   flexShrink: 0,
                 }}

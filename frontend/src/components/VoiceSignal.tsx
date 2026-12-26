@@ -63,8 +63,8 @@ export function VoiceSignal({
     context.setTransform(dpr, 0, 0, dpr, 0, 0)
 
     const css = getComputedStyle(document.documentElement)
-    const bright = css.getPropertyValue('--es-spruce-bright').trim() || '#3b82f6'
-    const spruce = css.getPropertyValue('--es-spruce').trim() || '#1d4ed8'
+    const bright = css.getPropertyValue('--es-spruce-bright').trim() || '#2e6a5c'
+    const spruce = css.getPropertyValue('--es-spruce').trim() || '#173f38'
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
     let frameId = 0

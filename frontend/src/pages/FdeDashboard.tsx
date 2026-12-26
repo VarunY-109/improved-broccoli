@@ -1,7 +1,4 @@
 import AddIcon from '@mui/icons-material/Add'
-import AssignmentIcon from '@mui/icons-material/Assignment'
-import CloudDownloadIcon from '@mui/icons-material/CloudDownload'
-import NoteAddIcon from '@mui/icons-material/NoteAdd'
 import { Box, Button, Tab, Tabs } from '@mui/material'
 import { useCallback, useEffect, useState } from 'react'
 import { AppHeader } from '../components/AppHeader'
@@ -13,7 +10,7 @@ import {
   generateQuestionnaireDraft,
   pingAi,
 } from '../lib/api'
-import { colors } from '../theme'
+import { colors, fonts } from '../theme'
 import type {
   Assessment,
   AssessmentStatus,
@@ -286,8 +283,8 @@ export function FdeDashboard() {
       >
         <PageHeader
           eyebrow="FDE workspace"
-          title="Questionnaires"
-          description="Create questionnaires, import context from your tools, and read what SMEs told you."
+          title="Questionnaire studio"
+          description="Draft questions from field context, ADO stories or Teams meetings, then read where experts agree and where experience splits the answer."
           actions={
             activeTab !== 'create' ? (
               <Button
@@ -302,18 +299,7 @@ export function FdeDashboard() {
           }
         />
 
-        <Box
-          sx={{
-            mt: 3,
-            display: 'inline-flex',
-            maxWidth: '100%',
-            p: 0.4,
-            bgcolor: colors.surfaceTint,
-            border: '1px solid ' + colors.borderSoft,
-            borderRadius: '8px',
-            overflow: 'hidden',
-          }}
-        >
+        <Box sx={{ mb: 3, borderBottom: '1px solid ' + colors.borderSoft }}>
           <Tabs
             value={activeTab}
             onChange={(_event, value: FdeTab) => selectTab(value)}
@@ -322,44 +308,29 @@ export function FdeDashboard() {
             allowScrollButtonsMobile
             sx={{
               minHeight: 0,
-              '& .MuiTabs-indicator': { display: 'none' },
-              '& .MuiTabs-flexContainer': { gap: 0.25 },
+              '& .MuiTabs-indicator': { backgroundColor: colors.brand, height: 2 },
               '& .MuiTab-root': {
-                minHeight: 36,
+                minHeight: 42,
                 minWidth: 0,
-                borderRadius: '6px',
-                px: { xs: 1.5, sm: 2 },
-                textTransform: 'none',
+                px: { xs: 1.5, sm: 2.25 },
+                textTransform: 'uppercase',
+                fontFamily: fonts.mono,
                 fontWeight: 500,
-                fontSize: 13,
+                fontSize: 10.5,
+                letterSpacing: '0.09em',
                 color: colors.slate,
-                transition: 'background-color 140ms ease, color 140ms ease',
-                '&.Mui-selected': {
-                  bgcolor: colors.surface,
-                  color: colors.ink,
-                  boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)',
-                },
+                '&.Mui-selected': { color: colors.ink },
               },
             }}
           >
             <Tab
               value="questionnaires"
-              label={'Questionnaires' + (assessments.length ? ' (' + assessments.length + ')' : '')}
-              icon={<AssignmentIcon sx={{ fontSize: 18 }} />}
-              iconPosition="start"
+              label={
+                '01 · Questionnaires' + (assessments.length ? ' (' + assessments.length + ')' : '')
+              }
             />
-            <Tab
-              value="create"
-              label="Create"
-              icon={<NoteAddIcon sx={{ fontSize: 18 }} />}
-              iconPosition="start"
-            />
-            <Tab
-              value="import"
-              label="Import context"
-              icon={<CloudDownloadIcon sx={{ fontSize: 18 }} />}
-              iconPosition="start"
-            />
+            <Tab value="create" label="02 · Create" />
+            <Tab value="import" label="03 · Import context" />
           </Tabs>
         </Box>
 

@@ -1,8 +1,4 @@
 import AddIcon from '@mui/icons-material/Add'
-import ArticleIcon from '@mui/icons-material/Article'
-import ChecklistIcon from '@mui/icons-material/Checklist'
-import RocketLaunchIcon from '@mui/icons-material/RocketLaunch'
-import SendIcon from '@mui/icons-material/Send'
 import {
   Alert,
   Box,
@@ -12,10 +8,13 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { EmptyState, Metric, MonoLabel, Panel, Stamp } from '../../components/ui'
+import { deriveSignalBrief, verdictLabel } from '../../lib/analysis'
+import type { SignalVerdict } from '../../lib/analysis'
 import { colors, fonts } from '../../theme'
 import type { Assessment, AssessmentSummary } from '../../types'
+import { SignalBrief } from './SignalBrief'
 
 type SegmentView = 'overall' | 'experience' | 'ai'
 
@@ -39,6 +38,13 @@ export function QuestionnairesTab({
   onNew: () => void
 }) {
   const [segmentView, setSegmentView] = useState<SegmentView>('overall')
+  const brief = useMemo(() => (summary ? deriveSignalBrief(summary) : null), [summary])
+
+  const verdictColors: Record<SignalVerdict, string> = {
+    aligned: colors.success,
+    leaning: colors.lime,
+    'fault-line': colors.brand,
+  }
 
   const publishedCount = assessments.filter(
     (assessment) => assessment.status === 'published',
@@ -50,27 +56,23 @@ export function QuestionnairesTab({
   const stats = [
     {
       label: 'Questionnaires',
-      value: assessments.length,
+      value: String(assessments.length),
       note: 'Created in total',
-      icon: <ArticleIcon sx={{ fontSize: 19 }} />,
     },
     {
       label: 'Published',
-      value: publishedCount,
+      value: String(publishedCount),
       note: 'Visible to SMEs',
-      icon: <RocketLaunchIcon sx={{ fontSize: 18 }} />,
     },
     {
       label: 'Responses',
-      value: totalSubmissions,
+      value: String(totalSubmissions),
       note: 'Across all questionnaires',
-      icon: <SendIcon sx={{ fontSize: 18 }} />,
     },
     {
-      label: 'In open report',
-      value: summary ? summary.totalSubmissions : '—',
+      label: 'Fault lines in open report',
+      value: brief && summary && summary.totalSubmissions > 0 ? String(brief.faultLineCount) : '—',
       note: summary ? summary.assessment.title : 'No questionnaire selected',
-      icon: <ChecklistIcon sx={{ fontSize: 19 }} />,
     },
   ]
 
@@ -80,41 +82,31 @@ export function QuestionnairesTab({
         sx={{
           display: 'grid',
           gridTemplateColumns: { xs: '1fr 1fr', lg: 'repeat(4, 1fr)' },
-          gap: 2.25,
+          borderTop: '1px solid ' + colors.ink,
+          borderBottom: '1px solid ' + colors.border,
         }}
       >
-        {stats.map((stat) => (
+        {stats.map((stat, index) => (
           <Box
             key={stat.label}
             sx={{
-              p: 2.25,
-              borderRadius: '10px',
-              bgcolor: 'background.paper',
-              border: '1px solid ' + colors.borderSoft,
-              boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+              px: { xs: 1.5, md: 2.5 },
+              py: { xs: 1.75, md: 2.25 },
+              borderLeft: {
+                xs: index % 2 === 0 ? 'none' : '1px solid ' + colors.borderSoft,
+                lg: index === 0 ? 'none' : '1px solid ' + colors.borderSoft,
+              },
+              borderTop: { xs: index >= 2 ? '1px solid ' + colors.borderSoft : 'none', lg: 'none' },
             }}
           >
-            <Box
-              aria-hidden
-              sx={{
-                width: 34,
-                height: 34,
-                display: 'grid',
-                placeItems: 'center',
-                borderRadius: '8px',
-                bgcolor: colors.spruceSoft,
-                color: colors.spruceDark,
-                mb: 1.5,
-              }}
-            >
-              {stat.icon}
-            </Box>
+            <MonoLabel sx={{ fontSize: 8.5, letterSpacing: '0.1em' }}>{stat.label}</MonoLabel>
             <Typography
               sx={{
+                mt: 0.75,
                 fontFamily: fonts.display,
-                fontSize: { xs: 26, md: 32 },
-                fontWeight: 600,
-                lineHeight: 1.05,
+                fontSize: { xs: 30, md: 38 },
+                fontWeight: 400,
+                lineHeight: 1,
                 letterSpacing: '-0.02em',
                 color: colors.ink,
                 fontVariantNumeric: 'tabular-nums',
@@ -122,12 +114,9 @@ export function QuestionnairesTab({
             >
               {stat.value}
             </Typography>
-            <Typography sx={{ mt: 1, fontSize: 12.5, fontWeight: 600, color: colors.ink }}>
-              {stat.label}
-            </Typography>
             <Typography
               noWrap
-              sx={{ mt: 0.25, fontSize: 11.5, color: 'text.secondary' }}
+              sx={{ mt: 1, fontSize: 11.5, color: 'text.secondary' }}
               title={stat.note}
             >
               {stat.note}
@@ -354,6 +343,10 @@ export function QuestionnairesTab({
                 </Box>
               </Box>
 
+              <Box sx={{ px: { xs: 2.25, md: 3 }, pt: 2.5 }}>
+                <SignalBrief summary={summary} />
+              </Box>
+
               <Box
                 sx={{
                   px: { xs: 2.25, md: 3 },
@@ -409,13 +402,16 @@ export function QuestionnairesTab({
                       : segmentView === 'ai'
                         ? item.segments.byAiExperience
                         : []
+                  const insight = brief?.insights[questionIndex]
                   return (
                     <Box
                       key={item.question.id}
+                      id={'question-' + item.question.id}
                       sx={{
                         py: 2.75,
                         borderTop: questionIndex === 0 ? 'none' : '1px solid',
                         borderColor: 'divider',
+                        scrollMarginTop: '84px',
                       }}
                     >
                       <Stack
@@ -427,10 +423,22 @@ export function QuestionnairesTab({
                         }}
                       >
                         <Box sx={{ minWidth: 0 }}>
-                          <MonoLabel sx={{ fontSize: 9.5 }}>
-                            Question {pad(questionIndex + 1)} ·{' '}
-                            {item.question.type === 'mcq' ? 'Multiple choice' : 'Rating 1–5'}
-                          </MonoLabel>
+                          <Stack
+                            direction="row"
+                            spacing={1}
+                            sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}
+                          >
+                            <MonoLabel sx={{ fontSize: 9.5 }}>
+                              Question {pad(questionIndex + 1)} ·{' '}
+                              {item.question.type === 'mcq' ? 'Multiple choice' : 'Rating 1–5'}
+                            </MonoLabel>
+                            {insight && item.total > 0 ? (
+                              <Stamp
+                                label={verdictLabel(insight.verdict)}
+                                color={verdictColors[insight.verdict]}
+                              />
+                            ) : null}
+                          </Stack>
                           <Typography
                             sx={{
                               mt: 0.5,

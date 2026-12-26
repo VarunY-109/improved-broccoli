@@ -1,7 +1,7 @@
 import { Box, CircularProgress, Stack, Typography } from '@mui/material'
 import type { SxProps, Theme } from '@mui/material/styles'
 import type { ReactNode } from 'react'
-import { colors, fonts, shadows } from '../theme'
+import { colors, fonts } from '../theme'
 
 type Sx = SxProps<Theme> | undefined
 
@@ -49,15 +49,25 @@ export function SignalMark({ size = 32 }: { size?: number }) {
       aria-hidden
       sx={{ width: size, height: size, display: 'block', flexShrink: 0 }}
     >
-      <rect x="1" y="1" width="30" height="30" rx="7" fill={colors.spruce} />
-      <path
-        d="M7 19.5c4.5 0 4.5-7 9-7s4.5 7 9 7"
+      <rect x="0.5" y="0.5" width="31" height="31" rx="2" fill={colors.spruce} />
+      <rect
+        x="3.5"
+        y="3.5"
+        width="25"
+        height="25"
+        rx="1"
         fill="none"
-        stroke="#ffffff"
-        strokeWidth="2.2"
-        strokeLinecap="round"
+        stroke="#f5f0e3"
+        strokeOpacity="0.3"
       />
-      <circle cx="23.5" cy="10.5" r="2" fill="#bfdbfe" />
+      <path
+        d="M5.5 20.5c3.5 0 3.5-8 7-8s3.5 8 7 8 3.5-8 7-8"
+        fill="none"
+        stroke="#f5f0e3"
+        strokeWidth="1.6"
+        strokeLinecap="square"
+      />
+      <circle cx="23.5" cy="11.5" r="1.8" fill={colors.lime} />
     </Box>
   )
 }
@@ -137,25 +147,26 @@ export function Stamp({
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          minHeight: 22,
-          px: 1,
-          py: 0.2,
+          minHeight: 20,
+          px: 0.9,
+          py: 0.15,
           border: '1px solid',
-          borderColor: solid ? 'transparent' : colors.borderSoft,
-          bgcolor: solid ? color : colors.surfaceSubtle,
+          borderColor: solid ? 'transparent' : colors.border,
+          bgcolor: solid ? color : 'transparent',
           color: solid
             ? color === colors.lime
-              ? '#0f172a'
-              : '#ffffff'
+              ? '#1c1a15'
+              : '#faf7ee'
             : color === 'text.primary'
               ? colors.slate
               : color,
-          fontFamily: fonts.sans,
-          fontSize: 10.5,
-          fontWeight: 600,
-          letterSpacing: '0.01em',
-          lineHeight: 1.4,
-          borderRadius: '999px',
+          fontFamily: fonts.mono,
+          fontSize: 9.5,
+          fontWeight: 500,
+          letterSpacing: '0.07em',
+          lineHeight: 1.5,
+          textTransform: 'uppercase',
+          borderRadius: '2px',
           transform: rotate ? 'rotate(' + rotate + 'deg)' : 'none',
           whiteSpace: 'nowrap',
           maxWidth: '100%',
@@ -200,9 +211,9 @@ export function SectionHeading({
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              borderRadius: '6px',
-              bgcolor: colors.spruceSoft,
-              color: colors.spruceDark,
+              borderRadius: '2px',
+              bgcolor: colors.spruce,
+              color: '#faf7ee',
               fontFamily: fonts.mono,
               fontSize: 10.5,
               fontWeight: 600,
@@ -272,39 +283,49 @@ export function PageHeader({
 }) {
   return (
     <Box
+      component="header"
       sx={{
-        borderRadius: '12px',
-        border: '1px solid ' + colors.borderSoft,
-        boxShadow: shadows.card,
-        bgcolor: colors.surface,
-        px: { xs: 2.5, md: 3.5 },
-        py: { xs: 2.5, md: 3 },
+        borderRadius: 0,
+        border: 'none',
+        borderBottom: '1px solid ' + colors.ink,
+        boxShadow: 'none',
+        bgcolor: 'transparent',
+        pt: { xs: 1.5, md: 2 },
+        pb: { xs: 2, md: 2.5 },
+        mb: { xs: 3, md: 4 },
       }}
     >
       <Box
         sx={{
           display: 'flex',
           flexDirection: { xs: 'column', sm: 'row' },
-          alignItems: { xs: 'flex-start', sm: 'center' },
+          alignItems: { xs: 'flex-start', sm: 'flex-end' },
           justifyContent: 'space-between',
           gap: 2,
         }}
       >
-        <Box sx={{ minWidth: 0, maxWidth: 720 }}>
+        <Box sx={{ minWidth: 0, maxWidth: 760 }}>
           {eyebrow ? (
             <Typography
               component="span"
               sx={{
-                display: 'inline-block',
-                mb: 1,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 1,
+                mb: 0.75,
                 fontFamily: fonts.mono,
                 fontSize: 10,
                 fontWeight: 500,
-                letterSpacing: '0.08em',
+                letterSpacing: '0.12em',
                 textTransform: 'uppercase',
-                color: colors.spruceDark,
+                color: colors.brand,
               }}
             >
+              <Box
+                component="span"
+                aria-hidden
+                sx={{ width: 18, height: '1px', bgcolor: colors.brand, display: 'inline-block' }}
+              />
               {eyebrow}
             </Typography>
           ) : null}
@@ -312,11 +333,12 @@ export function PageHeader({
             component="h1"
             sx={{
               fontFamily: fonts.display,
-              fontSize: { xs: 26, md: 32 },
-              fontWeight: 600,
-              lineHeight: 1.15,
+              fontSize: { xs: 30, md: 40 },
+              fontWeight: 500,
+              lineHeight: 1.02,
               letterSpacing: '-0.025em',
               color: colors.ink,
+              fontOpticalSizing: 'auto',
             }}
           >
             {title}
@@ -324,11 +346,11 @@ export function PageHeader({
           {description ? (
             <Typography
               sx={{
-                mt: 1,
+                mt: 1.25,
                 fontSize: { xs: 13.5, md: 14.5 },
-                lineHeight: 1.6,
+                lineHeight: 1.65,
                 color: 'text.secondary',
-                maxWidth: '64ch',
+                maxWidth: '62ch',
               }}
             >
               {description}
@@ -375,9 +397,9 @@ export function Panel({
           position: 'relative',
           bgcolor: 'background.paper',
           border: '1px solid',
-          borderColor: colors.borderSoft,
-          borderRadius: '10px',
-          boxShadow: shadows.card,
+          borderColor: colors.border,
+          borderRadius: '4px',
+          boxShadow: 'none',
           overflow: 'hidden',
           ...accentSx,
         },
@@ -484,16 +506,23 @@ export function LoadingSheet({ label }: { label: string }) {
 
 export function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <Box sx={{ textAlign: 'right' }}>
-      <MonoLabel sx={{ fontSize: 9.5 }}>{label}</MonoLabel>
+    <Box
+      sx={{
+        textAlign: 'right',
+        borderLeft: '1px solid ' + colors.borderSoft,
+        pl: 1.75,
+      }}
+    >
+      <MonoLabel sx={{ fontSize: 9 }}>{label}</MonoLabel>
       <Typography
         sx={{
           fontFamily: fonts.display,
-          fontSize: 20,
-          fontWeight: 600,
-          lineHeight: 1.2,
+          fontSize: 24,
+          fontWeight: 500,
+          lineHeight: 1.1,
           mt: 0.25,
           color: colors.ink,
+          fontVariantNumeric: 'tabular-nums',
         }}
       >
         {value}
@@ -510,8 +539,8 @@ export function PageFooter({ note }: { note?: string }) {
     <Box
       component="footer"
       sx={{
-        bgcolor: colors.surface,
-        borderTop: '1px solid ' + colors.borderSoft,
+        bgcolor: 'transparent',
+        borderTop: '1px solid ' + colors.ink,
         mt: { xs: 7, md: 10 },
       }}
     >
@@ -535,12 +564,12 @@ export function PageFooter({ note }: { note?: string }) {
               sx={{
                 fontFamily: fonts.display,
                 fontSize: 16,
-                fontWeight: 700,
+                fontWeight: 600,
                 lineHeight: 1,
                 color: colors.ink,
               }}
             >
-              Expert<span style={{ color: colors.spruce }}>Signal</span>
+              Expert<span style={{ color: colors.brand, fontStyle: 'italic' }}>Signal</span>
             </Typography>
           </Stack>
           <Typography
