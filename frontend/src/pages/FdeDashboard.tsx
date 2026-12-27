@@ -1,9 +1,7 @@
-import AddIcon from '@mui/icons-material/Add'
 import { Alert, Box, Button, Link, Tab, Tabs } from '@mui/material'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AppHeader } from '../components/AppHeader'
-import { PageHeader } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import {
   createAssessment,
@@ -373,24 +371,6 @@ export function FdeDashboard() {
           pt: 1.5,
         }}
       >
-        <PageHeader
-          eyebrow="FDE workspace"
-          title="Questionnaire studio"
-          description="Draft from field context, ADO, Teams or Markdown — then read where matching SMEs agree and split."
-          actions={
-            activeTab !== 'create' ? (
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={() => selectTab('create')}
-                sx={{ minHeight: 34 }}
-              >
-                New questionnaire
-              </Button>
-            ) : undefined
-          }
-        />
-
         {user && !profileComplete(user) ? (
           <Alert
             severity="warning"
