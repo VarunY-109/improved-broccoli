@@ -8,6 +8,7 @@ import {
   createProject as createProjectRequest,
   fetchAssessments,
   fetchProjects,
+  setProjectEpic as setProjectEpicRequest,
   fetchSummary,
   fetchUsers,
   generateQuestionnaireDraft,
@@ -318,6 +319,13 @@ export function FdeDashboard() {
     return created
   }
 
+  async function handlePersistProjectEpic(project: Project, epicId: string) {
+    const updated = await setProjectEpicRequest(project.id, epicId)
+    setProjects((current) =>
+      current.map((candidate) => (candidate.id === updated.id ? updated : candidate)),
+    )
+  }
+
   function handleSelectProject(project: Project | null) {
     setActiveProjectId(project?.id ?? null)
     // Attached context belongs to the previously selected project root.
@@ -529,6 +537,7 @@ export function FdeDashboard() {
             activeProject={activeProject}
             onSelectProject={handleSelectProject}
             onCreateProject={handleCreateProject}
+            onPersistProjectEpic={handlePersistProjectEpic}
             onStoryDraft={handleStoryDraft}
             onMeetingDraft={handleMeetingDraft}
             onMarkdownDraft={handleMarkdownDraft}

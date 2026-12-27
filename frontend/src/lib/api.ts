@@ -88,6 +88,17 @@ export async function fetchProjects(): Promise<Project[]> {
   return data.projects
 }
 
+export async function setProjectEpic(id: string, epicId: string): Promise<Project> {
+  const data = await request<{ project: Project }>(
+    '/api/projects/' + encodeURIComponent(id) + '/epic',
+    {
+      method: 'PUT',
+      body: JSON.stringify({ epicId }),
+    },
+  )
+  return data.project
+}
+
 export async function createProject(input: {
   name: string
   description?: string

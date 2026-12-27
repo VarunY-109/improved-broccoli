@@ -45,6 +45,7 @@ interface ProjectRow {
   id: string
   name: string
   description: string
+  ado_epic_id: string | null
   created_by: string
   created_at: string
 }
@@ -54,6 +55,7 @@ function toProject(row: ProjectRow): Project {
     id: row.id,
     name: row.name,
     description: row.description ?? '',
+    adoEpicId: row.ado_epic_id ?? null,
     createdBy: row.created_by,
     createdAt: row.created_at,
   }
@@ -69,7 +71,25 @@ export async function createProject(
     'INSERT INTO projects (id, name, description, created_by, created_at) VALUES ($1, $2, $3, $4, $5)',
     [id, input.name, input.description ?? '', createdBy, createdAt],
   )
-  return { id, name: input.name, description: input.description ?? '', createdBy, createdAt }
+  return {
+    id,
+    name: input.name,
+    description: input.description ?? '',
+    adoEpicId: null,
+    createdBy,
+    createdAt,
+  }
+}
+
+export async function setProjectEpic(
+  id: string,
+  epicId: string,
+): Promise<Project | undefined> {
+  const { rows } = await pool.query<ProjectRow>(
+    'UPDATE projects SET ado_epic_id = $2 WHERE id = $1 RETURNING *',
+    [id, epicId],
+  )
+  return rows[0] ? toProject(rows[0]) : undefined
 }
 
 export async function getProjectById(id: string): Promise<Project | undefined> {

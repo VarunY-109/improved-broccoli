@@ -37,6 +37,7 @@ export async function initDatabase(): Promise<void> {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
+      ado_epic_id TEXT,
       created_by TEXT NOT NULL REFERENCES users(id),
       created_at TEXT NOT NULL
     );
@@ -120,6 +121,7 @@ export async function initDatabase(): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS site TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS md_file_name TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS md_title TEXT;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS ado_epic_id TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id);
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS project_name TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS audience_json TEXT;

@@ -174,6 +174,7 @@ export function ImportContextTab({
   activeProject,
   onSelectProject,
   onCreateProject,
+  onPersistProjectEpic,
   onStoryDraft,
   onMeetingDraft,
   onMarkdownDraft,
@@ -185,6 +186,7 @@ export function ImportContextTab({
   activeProject: Project | null
   onSelectProject: (project: Project | null) => void
   onCreateProject: (input: { name: string; description: string }) => Promise<Project>
+  onPersistProjectEpic: (project: Project, epicId: string) => Promise<void>
   onStoryDraft: (result: {
     draft: GeneratedQuestionnaireDraft
     story: AttachedStory
@@ -306,6 +308,11 @@ export function ImportContextTab({
     activeProjectIdRef.current = project?.id ?? null
     resetSourceContext()
     onSelectProject(project)
+    // The Epic number is asked once per project: re-selecting a project with
+    // a saved Epic reloads its board automatically (Change Epic edits it).
+    if (project?.adoEpicId) {
+      void lookupEpic(project.adoEpicId)
+    }
   }
 
   function collectAllIds(node: AdoTreeNode): string[] {
@@ -342,6 +349,10 @@ export function ImportContextTab({
       setEpic(result.epic)
       setExpandedIds(collectAllIds(result.epic))
       setEpicRefreshedAt(result.refreshedAt ?? new Date().toISOString())
+      const projectForEpic = projects.find((candidate) => candidate.id === projectAtStart)
+      if (projectForEpic && projectForEpic.adoEpicId !== result.epic.id) {
+        void onPersistProjectEpic(projectForEpic, result.epic.id).catch(() => undefined)
+      }
       // A saved auto-refresh schedule belongs to the previous Epic only.
       if (autoRefresh && autoRefresh.epicId !== result.epic.id) {
         await clearEpicRefreshSetting().catch(() => undefined)
@@ -395,8 +406,8 @@ export function ImportContextTab({
   }
 
   function changeEpic() {
+    setEpicIdInput(epic?.id ?? activeProject?.adoEpicId ?? '')
     setEpic(null)
-    setEpicIdInput('')
     setExpandedIds([])
     setSelectedStoryId('')
     setStoryDesign(null)
@@ -1128,6 +1139,7 @@ export function ImportContextTab({
                 flexDirection: 'column',
                 height: { lg: '100%' },
                 minHeight: { lg: 0 },
+                overflow: { lg: 'hidden' },
               }}
             >
               <Box
@@ -1322,8 +1334,10 @@ export function ImportContextTab({
                         p: 2,
                         display: 'flex',
                         flexDirection: 'column',
+                        height: { lg: '100%' },
+                        maxHeight: { xs: '70vh', lg: '100%' },
                         minHeight: 0,
-                        overflow: { xs: 'visible', lg: 'hidden' },
+                        overflow: 'hidden',
                       }}
                     >
                       <Stack
@@ -1398,7 +1412,8 @@ export function ImportContextTab({
                         sx={{
                           flexGrow: 1,
                           minHeight: 0,
-                          overflowY: { xs: 'visible', lg: 'auto' },
+                          overflowY: 'auto',
+                          overscrollBehavior: 'contain',
                           pr: 0.5,
                         }}
                       >
@@ -1438,7 +1453,10 @@ export function ImportContextTab({
                         p: { xs: 2, md: 2.75 },
                         minWidth: 0,
                         minHeight: 0,
-                        overflowY: { xs: 'visible', lg: 'auto' },
+                        height: { lg: '100%' },
+                        maxHeight: { xs: '70vh', lg: '100%' },
+                        overflowY: 'auto',
+                        overscrollBehavior: 'contain',
                       }}
                     >
                       {isLoadingDesign ? (

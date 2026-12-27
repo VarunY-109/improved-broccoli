@@ -50,6 +50,7 @@ export interface Project {
   id: string
   name: string
   description: string
+  adoEpicId: string | null
   createdBy: string
   createdAt: string
 }
