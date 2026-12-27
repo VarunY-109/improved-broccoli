@@ -1091,9 +1091,11 @@ export function ImportContextTab({
         <Box
           sx={{
             minWidth: 0,
-            minHeight: { lg: 0 },
+            minHeight: 0,
             height: { lg: '100%' },
-            overflowY: { lg: 'auto' },
+            maxHeight: { xs: 'calc(100dvh - 170px)', lg: '100%' },
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
             pr: { lg: 0.5 },
           }}
         >
@@ -1132,16 +1134,7 @@ export function ImportContextTab({
           </Stack>
 
           {activeProject ? (
-            <Panel
-              ticks
-              sx={{
-                display: 'flex',
-                flexDirection: 'column',
-                height: { lg: '100%' },
-                minHeight: { lg: 0 },
-                overflow: { lg: 'hidden' },
-              }}
-            >
+            <Panel ticks>
               <Box
                 sx={{
                   display: 'flex',
@@ -1322,8 +1315,8 @@ export function ImportContextTab({
                       display: 'grid',
                       gridTemplateColumns: { xs: '1fr', lg: '0.82fr 1.18fr' },
                       alignItems: 'stretch',
-                      flexGrow: { lg: 1 },
-                      minHeight: { lg: 0 },
+                      height: { lg: 'min(68vh, 620px)' },
+                      minHeight: 0,
                     }}
                   >
                     <Box
