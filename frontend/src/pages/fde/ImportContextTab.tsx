@@ -623,7 +623,7 @@ export function ImportContextTab({
     }
   }
 
-  async function handleMarkdownFiles(fileList: FileList | File[]) {
+  async function handleMarkdownFiles(fileList: File[]) {
     if (!activeProject) return
     const files = [...fileList]
     if (files.length === 0) return
@@ -674,15 +674,18 @@ export function ImportContextTab({
   }
 
   function onMarkdownInputChange(event: ChangeEvent<HTMLInputElement>) {
-    const files = event.target.files
+    // Copy FIRST: clearing input.value empties the live FileList, so reading
+    // event.target.files afterwards silently yields zero files.
+    const files = event.target.files ? [...event.target.files] : []
     event.target.value = ''
-    if (files && files.length > 0) void handleMarkdownFiles(files)
+    if (files.length > 0) void handleMarkdownFiles(files)
   }
 
   function onMarkdownDrop(event: DragEvent<HTMLElement>) {
     event.preventDefault()
     setIsDragOverMd(false)
-    if (event.dataTransfer.files.length > 0) void handleMarkdownFiles(event.dataTransfer.files)
+    const files = [...event.dataTransfer.files]
+    if (files.length > 0) void handleMarkdownFiles(files)
   }
 
   async function handleRemoveMdFile(file: ProjectFile) {
@@ -2421,6 +2424,8 @@ export function ImportContextTab({
                       characters combined.
                     </Typography>
 
+                    {mdError ? <Alert severity="error">{mdError}</Alert> : null}
+
                     <Box
                       onDragOver={(event) => {
                         event.preventDefault()
@@ -2649,8 +2654,6 @@ export function ImportContextTab({
                         </Stack>
                       </>
                     ) : null}
-
-                    {mdError ? <Alert severity="error">{mdError}</Alert> : null}
                   </Stack>
                 </Box>
               ) : null}
