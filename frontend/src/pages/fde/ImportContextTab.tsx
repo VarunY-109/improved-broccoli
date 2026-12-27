@@ -3,6 +3,7 @@ import AssignmentIcon from '@mui/icons-material/Assignment'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
+import DeleteIcon from '@mui/icons-material/Delete'
 import DescriptionIcon from '@mui/icons-material/Description'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
@@ -15,6 +16,7 @@ import TableChartIcon from '@mui/icons-material/TableChart'
 import UploadFileIcon from '@mui/icons-material/UploadFile'
 import {
   Alert,
+  Checkbox,
   Avatar,
   Box,
   Button,
@@ -34,7 +36,10 @@ import type { ChangeEvent, DragEvent } from 'react'
 import { EmptyState, MonoLabel, Panel, Stamp } from '../../components/ui'
 import {
   clearEpicRefreshSetting,
+  createProjectFile as createProjectFileRequest,
+  deleteProjectFile as deleteProjectFileRequest,
   fetchAdoEpic,
+  fetchProjectFiles as fetchProjectFilesRequest,
   fetchEpicRefreshSetting,
   fetchMeetingInsights,
   fetchStoryDesign,
@@ -51,6 +56,7 @@ import type {
   GeneratedQuestionnaireDraft,
   MeetingInsights,
   Project,
+  ProjectFile,
   StoryDesign,
   TeamsMeeting,
 } from '../../types'
@@ -240,9 +246,11 @@ export function ImportContextTab({
   }
   const mdInputRef = useRef<HTMLInputElement>(null)
   const activeProjectIdRef = useRef<string | null>(activeProject?.id ?? null)
-  const [mdFile, setMdFile] = useState<{ fileName: string; title: string; content: string } | null>(
-    null,
-  )
+  const [mdFiles, setMdFiles] = useState<ProjectFile[]>([])
+  const [selectedMdIds, setSelectedMdIds] = useState<string[]>([])
+  const [previewMdId, setPreviewMdId] = useState<string | null>(null)
+  const [isLoadingMdFiles, setIsLoadingMdFiles] = useState(false)
+  const [isUploadingMd, setIsUploadingMd] = useState(false)
   const [mdTitle, setMdTitle] = useState('')
   const [mdError, setMdError] = useState('')
   const [isDragOverMd, setIsDragOverMd] = useState(false)
@@ -298,7 +306,9 @@ export function ImportContextTab({
     setMeetingDateFrom('')
     setMeetingDateTo('')
     setTeamsError('')
-    setMdFile(null)
+    setMdFiles([])
+    setSelectedMdIds([])
+    setPreviewMdId(null)
     setMdTitle('')
     setMdError('')
     setIsDragOverMd(false)
@@ -314,6 +324,39 @@ export function ImportContextTab({
       void lookupEpic(project.adoEpicId)
     }
   }
+
+  // Markdown files belong to the active project and persist server-side:
+  // reload the saved list whenever the project changes (incl. after restart).
+  useEffect(() => {
+    const projectId = activeProject?.id
+    if (!projectId) {
+      setMdFiles([])
+      setSelectedMdIds([])
+      setPreviewMdId(null)
+      return
+    }
+    let cancelled = false
+    setIsLoadingMdFiles(true)
+    fetchProjectFilesRequest(projectId)
+      .then((files) => {
+        if (cancelled) return
+        setMdFiles(files)
+        setSelectedMdIds(files.map((file) => file.id))
+        setPreviewMdId(files[0]?.id ?? null)
+        if (files[0]?.title) setMdTitle((current) => current || files[0].title)
+      })
+      .catch(() => {
+        if (!cancelled) setMdError('Could not load saved Markdown files for this project.')
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingMdFiles(false)
+      })
+    return () => {
+      cancelled = true
+    }
+    // mdTitle is intentionally not a dependency: only seed it when empty.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProject?.id])
 
   function collectAllIds(node: AdoTreeNode): string[] {
     return [node.id, ...node.children.flatMap(collectAllIds)]
@@ -580,55 +623,108 @@ export function ImportContextTab({
     }
   }
 
-  async function handleMarkdownFile(file: File) {
+  async function handleMarkdownFiles(fileList: FileList | File[]) {
+    if (!activeProject) return
+    const files = [...fileList]
+    if (files.length === 0) return
     setMdError('')
-    const lower = file.name.toLowerCase()
-    if (!lower.endsWith('.md') && !lower.endsWith('.markdown')) {
-      setMdError('Please choose a Markdown (.md) file.')
-      return
-    }
-    try {
-      const raw = await file.text()
-      if (raw.trim().length < 20) {
-        setMdError('That file has almost no text. Add a bit more context and try again.')
-        return
+    setIsUploadingMd(true)
+    let failures = 0
+    for (const file of files) {
+      const lower = file.name.toLowerCase()
+      if (!lower.endsWith('.md') && !lower.endsWith('.markdown')) {
+        failures++
+        continue
       }
-      const content = raw.length > 60000 ? raw.slice(0, 60000) : raw
-      const heading = content
-        .split('\n')
-        .find((line) => line.trim().startsWith('# '))
-        ?.trim()
-        .replace(/^#+\s*/, '')
-      const fallbackTitle = file.name.replace(/\.(md|markdown)$/i, '').replace(/[-_]+/g, ' ')
-      setMdFile({ fileName: file.name, title: heading || fallbackTitle, content })
-      setMdTitle(heading || fallbackTitle)
-    } catch {
-      setMdError('Could not read that file. Please try another .md file.')
+      try {
+        const raw = await file.text()
+        if (raw.trim().length < 20) {
+          failures++
+          continue
+        }
+        const content = raw.length > 60000 ? raw.slice(0, 60000) : raw
+        const heading = content
+          .split('\n')
+          .find((line) => line.trim().startsWith('# '))
+          ?.trim()
+          .replace(/^#+\s*/, '')
+        const fallbackTitle = file.name.replace(/\.(md|markdown)$/i, '').replace(/[-_]+/g, ' ')
+        const created = await createProjectFileRequest(activeProject.id, {
+          fileName: file.name,
+          title: heading || fallbackTitle,
+          content,
+        })
+        setMdFiles((current) => [...current, created])
+        setSelectedMdIds((current) =>
+          current.includes(created.id) ? current : [...current, created.id],
+        )
+        setPreviewMdId(created.id)
+        setMdTitle((current) => current || created.title)
+      } catch {
+        failures++
+      }
+    }
+    setIsUploadingMd(false)
+    if (failures > 0) {
+      setMdError(
+        failures +
+          ' file(s) could not be saved. Markdown (.md) files with at least a short paragraph are supported.',
+      )
     }
   }
 
   function onMarkdownInputChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
+    const files = event.target.files
     event.target.value = ''
-    if (file) void handleMarkdownFile(file)
+    if (files && files.length > 0) void handleMarkdownFiles(files)
   }
 
   function onMarkdownDrop(event: DragEvent<HTMLElement>) {
     event.preventDefault()
     setIsDragOverMd(false)
-    const file = event.dataTransfer.files?.[0]
-    if (file) void handleMarkdownFile(file)
+    if (event.dataTransfer.files.length > 0) void handleMarkdownFiles(event.dataTransfer.files)
+  }
+
+  async function handleRemoveMdFile(file: ProjectFile) {
+    if (!activeProject) return
+    setMdError('')
+    try {
+      await deleteProjectFileRequest(activeProject.id, file.id)
+      setMdFiles((current) => {
+        const next = current.filter((candidate) => candidate.id !== file.id)
+        setPreviewMdId((previewId) => (previewId === file.id ? (next[0]?.id ?? null) : previewId))
+        return next
+      })
+      setSelectedMdIds((current) => current.filter((id) => id !== file.id))
+    } catch {
+      setMdError('Could not remove "' + file.fileName + '". Please try again.')
+    }
+  }
+
+  function toggleMdSelected(fileId: string, included: boolean) {
+    setSelectedMdIds((current) =>
+      included
+        ? current.includes(fileId)
+          ? current
+          : [...current, fileId]
+        : current.filter((id) => id !== fileId),
+    )
   }
 
   async function handleGenerateFromMarkdown() {
-    if (!mdFile) return
+    const selected = mdFiles.filter((file) => selectedMdIds.includes(file.id))
+    if (selected.length === 0) return
     setMdError('')
     setIsGeneratingFromMarkdown(true)
     try {
+      const combined = selected
+        .map((file) => '# ' + file.fileName + '\n\n' + file.content)
+        .join('\n\n---\n\n')
+      const joinedNames = selected.map((file) => file.fileName).join(', ')
       const result = await generateQuestionnaireFromMarkdown({
-        fileName: mdFile.fileName,
+        fileName: joinedNames.length > 200 ? joinedNames.slice(0, 197) + '…' : joinedNames,
         title: mdTitle.trim() || undefined,
-        content: mdFile.content,
+        content: combined.slice(0, 60000),
       })
       onMarkdownDraft({
         draft: result.draft,
@@ -641,7 +737,7 @@ export function ImportContextTab({
       setMdError(
         mdGenerateError instanceof Error
           ? mdGenerateError.message
-          : 'Could not generate from the Markdown file',
+          : 'Could not generate from the Markdown files',
       )
     } finally {
       setIsGeneratingFromMarkdown(false)
@@ -2318,10 +2414,11 @@ export function ImportContextTab({
                 <Box sx={{ p: { xs: 2, md: 2.5 } }}>
                   <Stack spacing={2}>
                     <Typography sx={{ fontSize: 13, lineHeight: 1.65, color: 'text.secondary' }}>
-                      Upload a Markdown file — a process guide, SOP, meeting notes export, or a
-                      handover doc. We preview it here, then generate a draft questionnaire from its
-                      text. Only the first 12,000 characters feed generation; the file name is saved
-                      on the questionnaire for traceability.
+                      Upload Markdown files — process guides, SOPs, handover docs. Files are saved
+                      to this project on the server, so they persist after restarts: tick the ones
+                      to include, preview any of them, remove what you no longer need, then generate
+                      a draft questionnaire from the selection. Generation uses the first 12,000
+                      characters combined.
                     </Typography>
 
                     <Box
@@ -2343,66 +2440,184 @@ export function ImportContextTab({
                     >
                       <UploadFileIcon sx={{ fontSize: 30, color: colors.brand }} />
                       <Typography sx={{ mt: 1, fontSize: 14, fontWeight: 600, color: colors.ink }}>
-                        {mdFile ? mdFile.fileName : 'Drop a .md file here'}
+                        {isUploadingMd
+                          ? 'Saving files…'
+                          : mdFiles.length === 0
+                            ? 'Drop .md files here'
+                            : mdFiles.length + ' file(s) saved to this project'}
                       </Typography>
                       <Typography sx={{ mt: 0.4, fontSize: 12, color: 'text.secondary' }}>
-                        {mdFile
-                          ? mdFile.content.length.toLocaleString() + ' characters loaded'
-                          : 'or browse your files — Markdown only'}
+                        or browse your files — Markdown only, multiple allowed
                       </Typography>
                       <input
                         ref={mdInputRef}
                         type="file"
+                        multiple
                         accept=".md,.markdown,text/markdown"
                         onChange={onMarkdownInputChange}
                         style={{ display: 'none' }}
-                        aria-label="Choose a Markdown file"
+                        aria-label="Choose Markdown files"
                       />
                       <Button
                         variant="outlined"
                         sx={{ mt: 1.75 }}
+                        disabled={isUploadingMd}
+                        startIcon={isUploadingMd ? <CircularProgress size={15} /> : undefined}
                         onClick={() => mdInputRef.current?.click()}
                       >
-                        {mdFile ? 'Choose a different file' : 'Choose .md file'}
+                        {isUploadingMd ? 'Saving…' : 'Add .md files'}
                       </Button>
                     </Box>
 
-                    {mdFile ? (
+                    {isLoadingMdFiles ? (
+                      <MonoLabel>Loading saved files…</MonoLabel>
+                    ) : mdFiles.length > 0 ? (
                       <>
+                        <Box>
+                          <MonoLabel sx={{ fontSize: 9.5 }}>
+                            Saved files · {selectedMdIds.length} of {mdFiles.length} included
+                          </MonoLabel>
+                          <Stack spacing={1} sx={{ mt: 1 }}>
+                            {mdFiles.map((file) => {
+                              const included = selectedMdIds.includes(file.id)
+                              const isPreview = previewMdId === file.id
+                              return (
+                                <Box
+                                  key={file.id}
+                                  sx={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 1,
+                                    border: '1px solid ' + colors.border,
+                                    borderLeft:
+                                      '2px solid ' + (isPreview ? colors.brand : colors.border),
+                                    bgcolor: isPreview ? colors.surfaceSubtle : colors.surface,
+                                    px: 1.25,
+                                    py: 0.75,
+                                  }}
+                                >
+                                  <Checkbox
+                                    size="small"
+                                    checked={included}
+                                    onChange={(event) =>
+                                      toggleMdSelected(file.id, event.target.checked)
+                                    }
+                                    slotProps={{
+                                      input: {
+                                        'aria-label': 'Include ' + file.fileName + ' in generation',
+                                      },
+                                    }}
+                                  />
+                                  {fileIcon(file.fileName)}
+                                  <Box
+                                    component="button"
+                                    type="button"
+                                    onClick={() => setPreviewMdId(file.id)}
+                                    sx={{
+                                      all: 'unset',
+                                      cursor: 'pointer',
+                                      flexGrow: 1,
+                                      minWidth: 0,
+                                      textAlign: 'left',
+                                      '&:focus-visible': {
+                                        outline: '2px solid',
+                                        outlineColor: colors.brand,
+                                        outlineOffset: 2,
+                                      },
+                                    }}
+                                  >
+                                    <Typography
+                                      noWrap
+                                      sx={{
+                                        fontSize: 13,
+                                        fontWeight: 600,
+                                        color: colors.ink,
+                                      }}
+                                      title={file.fileName}
+                                    >
+                                      {file.fileName}
+                                    </Typography>
+                                    <Typography
+                                      noWrap
+                                      sx={{ fontSize: 11.5, color: 'text.secondary' }}
+                                      title={file.title}
+                                    >
+                                      {file.title} · {file.content.length.toLocaleString()} chars
+                                    </Typography>
+                                  </Box>
+                                  <Button
+                                    size="small"
+                                    variant={isPreview ? 'contained' : 'text'}
+                                    onClick={() => setPreviewMdId(file.id)}
+                                    sx={{ flexShrink: 0, minHeight: 28, px: 1 }}
+                                  >
+                                    {isPreview ? 'Previewing' : 'Preview'}
+                                  </Button>
+                                  <IconButton
+                                    size="small"
+                                    aria-label={'Remove ' + file.fileName}
+                                    title={'Remove ' + file.fileName}
+                                    onClick={() => void handleRemoveMdFile(file)}
+                                    sx={{ flexShrink: 0 }}
+                                  >
+                                    <DeleteIcon fontSize="small" />
+                                  </IconButton>
+                                </Box>
+                              )
+                            })}
+                          </Stack>
+                        </Box>
+
                         <TextField
                           label="Process title for generation"
                           value={mdTitle}
                           onChange={(event) => setMdTitle(event.target.value)}
-                          helperText="Defaults to the file's first heading, or its file name."
+                          helperText="Defaults to the first saved file's heading. Used as the questionnaire draft title."
                           slotProps={{ htmlInput: { maxLength: 200 } }}
                         />
-                        {mdFile.content.length > 12000 ? (
-                          <Alert severity="info">
-                            This file is longer than 12,000 characters — generation will use the
-                            first 12,000. Put the most relevant sections first.
-                          </Alert>
-                        ) : null}
-                        <Box>
-                          <MonoLabel sx={{ fontSize: 9.5 }}>Preview</MonoLabel>
-                          <Box
-                            sx={{
-                              mt: 1,
-                              maxHeight: 320,
-                              overflowY: 'auto',
-                              border: '1px solid ' + colors.borderSoft,
-                              bgcolor: colors.surfaceSubtle,
-                              p: 2,
-                              fontFamily: fonts.mono,
-                              fontSize: 12,
-                              lineHeight: 1.65,
-                              color: 'text.secondary',
-                              whiteSpace: 'pre-wrap',
-                              wordBreak: 'break-word',
-                            }}
-                          >
-                            {mdFile.content}
-                          </Box>
-                        </Box>
+
+                        {(() => {
+                          const previewFile =
+                            mdFiles.find((file) => file.id === previewMdId) ?? mdFiles[0]
+                          const combinedChars = mdFiles
+                            .filter((file) => selectedMdIds.includes(file.id))
+                            .reduce((sum, file) => sum + file.content.length, 0)
+                          return previewFile ? (
+                            <>
+                              {combinedChars > 12000 ? (
+                                <Alert severity="info">
+                                  Selected files total {combinedChars.toLocaleString()} characters —
+                                  generation will use the first 12,000. Tick fewer files or put the
+                                  most relevant sections first.
+                                </Alert>
+                              ) : null}
+                              <Box>
+                                <MonoLabel sx={{ fontSize: 9.5 }}>
+                                  Preview · {previewFile.fileName}
+                                </MonoLabel>
+                                <Box
+                                  sx={{
+                                    mt: 1,
+                                    maxHeight: 320,
+                                    overflowY: 'auto',
+                                    border: '1px solid ' + colors.borderSoft,
+                                    bgcolor: colors.surfaceSubtle,
+                                    p: 2,
+                                    fontFamily: fonts.mono,
+                                    fontSize: 12,
+                                    lineHeight: 1.65,
+                                    color: 'text.secondary',
+                                    whiteSpace: 'pre-wrap',
+                                    wordBreak: 'break-word',
+                                  }}
+                                >
+                                  {previewFile.content}
+                                </Box>
+                              </Box>
+                            </>
+                          ) : null
+                        })()}
+
                         <Stack
                           direction="row"
                           spacing={1.25}
@@ -2418,21 +2633,18 @@ export function ImportContextTab({
                               )
                             }
                             onClick={() => void handleGenerateFromMarkdown()}
-                            disabled={isGeneratingFromMarkdown}
+                            disabled={isGeneratingFromMarkdown || selectedMdIds.length === 0}
                           >
                             {isGeneratingFromMarkdown
                               ? 'Generating draft…'
-                              : 'Generate draft questionnaire'}
+                              : 'Generate draft from ' + selectedMdIds.length + ' file(s)'}
                           </Button>
                           <Button
                             variant="text"
-                            onClick={() => {
-                              setMdFile(null)
-                              setMdTitle('')
-                              setMdError('')
-                            }}
+                            onClick={() => setSelectedMdIds([])}
+                            disabled={selectedMdIds.length === 0}
                           >
-                            Clear file
+                            Clear selection
                           </Button>
                         </Stack>
                       </>

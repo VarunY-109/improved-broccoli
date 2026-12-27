@@ -12,6 +12,7 @@ import type {
   VoiceSessionSummary,
   MeetingInsights,
   Project,
+  ProjectFile,
   TeamsMeeting,
   StoryDesign,
   PublicUser,
@@ -108,6 +109,33 @@ export async function createProject(input: {
     body: JSON.stringify(input),
   })
   return data.project
+}
+
+export async function fetchProjectFiles(projectId: string): Promise<ProjectFile[]> {
+  const data = await request<{ files: ProjectFile[] }>(
+    '/api/projects/' + encodeURIComponent(projectId) + '/files',
+  )
+  return data.files
+}
+
+export async function createProjectFile(
+  projectId: string,
+  input: { fileName: string; title?: string; content: string },
+): Promise<ProjectFile> {
+  const data = await request<{ file: ProjectFile }>(
+    '/api/projects/' + encodeURIComponent(projectId) + '/files',
+    { method: 'POST', body: JSON.stringify(input) },
+  )
+  return data.file
+}
+
+export async function deleteProjectFile(projectId: string, fileId: string): Promise<void> {
+  await request(
+    '/api/projects/' + encodeURIComponent(projectId) + '/files/' + encodeURIComponent(fileId),
+    {
+      method: 'DELETE',
+    },
+  )
 }
 
 export async function fetchAssessments(): Promise<Assessment[]> {

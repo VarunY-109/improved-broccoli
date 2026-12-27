@@ -13,6 +13,7 @@ import type {
   AssessmentSummaryItem,
   EpicRefreshSetting,
   Project,
+  ProjectFile,
   PublicUser,
   Question,
   QuestionType,
@@ -98,6 +99,59 @@ export async function getProjectById(id: string): Promise<Project | undefined> {
 }
 
 /** Own projects plus those shared within the same FDE domain + function team. */
+interface ProjectFileRow {
+  id: string
+  project_id: string
+  file_name: string
+  title: string
+  content: string
+  created_by: string
+  created_at: string
+}
+
+function toProjectFile(row: ProjectFileRow): ProjectFile {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    fileName: row.file_name,
+    title: row.title ?? '',
+    content: row.content ?? '',
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+  }
+}
+
+export async function listProjectFiles(projectId: string): Promise<ProjectFile[]> {
+  const { rows } = await pool.query<ProjectFileRow>(
+    'SELECT * FROM project_files WHERE project_id = $1 ORDER BY created_at ASC',
+    [projectId],
+  )
+  return rows.map(toProjectFile)
+}
+
+export async function createProjectFile(
+  projectId: string,
+  input: { fileName: string; title?: string; content: string },
+  createdBy: string,
+): Promise<ProjectFile> {
+  const id = crypto.randomUUID()
+  const createdAt = new Date().toISOString()
+  const { rows } = await pool.query<ProjectFileRow>(
+    `INSERT INTO project_files (id, project_id, file_name, title, content, created_by, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+    [id, projectId, input.fileName, input.title ?? '', input.content, createdBy, createdAt],
+  )
+  return toProjectFile(rows[0])
+}
+
+export async function deleteProjectFile(projectId: string, fileId: string): Promise<boolean> {
+  const result = await pool.query(
+    'DELETE FROM project_files WHERE project_id = $1 AND id = $2',
+    [projectId, fileId],
+  )
+  return (result.rowCount ?? 0) > 0
+}
+
 export async function listProjectsForUser(user: PublicUser): Promise<Project[]> {
   const { rows } = await pool.query<ProjectRow>(
     `SELECT p.* FROM projects p

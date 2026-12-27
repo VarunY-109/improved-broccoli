@@ -55,6 +55,16 @@ export interface Project {
   createdAt: string
 }
 
+export interface ProjectFile {
+  id: string
+  projectId: string
+  fileName: string
+  title: string
+  content: string
+  createdBy: string
+  createdAt: string
+}
+
 export interface Assessment {
   id: string
   title: string

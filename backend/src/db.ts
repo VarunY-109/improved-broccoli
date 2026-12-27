@@ -41,6 +41,15 @@ export async function initDatabase(): Promise<void> {
       created_by TEXT NOT NULL REFERENCES users(id),
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS project_files (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      file_name TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      content TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS assessments (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
@@ -122,6 +131,7 @@ export async function initDatabase(): Promise<void> {
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS md_file_name TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS md_title TEXT;
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS ado_epic_id TEXT;
+    CREATE INDEX IF NOT EXISTS idx_project_files_project ON project_files (project_id, created_at);
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id);
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS project_name TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS audience_json TEXT;

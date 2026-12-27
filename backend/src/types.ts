@@ -53,6 +53,17 @@ export interface Project {
   createdAt: string
 }
 
+/** Markdown context file uploaded into a project; persisted server-side. */
+export interface ProjectFile {
+  id: string
+  projectId: string
+  fileName: string
+  title: string
+  content: string
+  createdBy: string
+  createdAt: string
+}
+
 export interface Assessment {
   id: string
   title: string
