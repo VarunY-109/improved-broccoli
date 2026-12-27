@@ -1,6 +1,7 @@
 import ArticleIcon from '@mui/icons-material/Article'
 import AssignmentIcon from '@mui/icons-material/Assignment'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import DescriptionIcon from '@mui/icons-material/Description'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
@@ -209,6 +210,7 @@ export function ImportContextTab({
   const [projectDescription, setProjectDescription] = useState('')
   const [projectError, setProjectError] = useState('')
   const [isCreatingProject, setIsCreatingProject] = useState(false)
+  const [projectRailCollapsed, setProjectRailCollapsed] = useState(false)
 
   async function handleCreateProject(event: { preventDefault: () => void }) {
     event.preventDefault()
@@ -813,180 +815,255 @@ export function ImportContextTab({
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr', lg: '320px minmax(0, 1fr)' },
+          gridTemplateColumns: {
+            xs: '1fr',
+            lg: projectRailCollapsed ? '52px minmax(0, 1fr)' : '320px minmax(0, 1fr)',
+          },
           gap: { xs: 2.5, lg: 3 },
           alignItems: 'start',
         }}
       >
         <Box sx={{ position: { lg: 'sticky' }, top: { lg: 0 }, minWidth: 0 }}>
-          <Panel ticks sx={{ p: 2.25 }}>
-            <Stack
-              direction="row"
+          {projectRailCollapsed ? (
+            <Box
               sx={{
-                justifyContent: 'space-between',
-                alignItems: 'flex-start',
-                gap: 2,
-                flexWrap: 'wrap',
+                border: '1px solid ' + colors.border,
+                bgcolor: colors.surfaceSubtle,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 1.25,
+                py: 1.25,
+                px: 0.75,
               }}
             >
-              <Box>
-                <MonoLabel color="secondary.main" sx={{ fontSize: 9.5, letterSpacing: '0.14em' }}>
-                  Root · Import context
-                </MonoLabel>
-                <Typography
-                  component="h2"
-                  sx={{
-                    fontFamily: fonts.display,
-                    fontSize: 17,
-                    fontWeight: 600,
-                    color: colors.ink,
-                    mt: 0.5,
-                  }}
-                >
-                  Create project
-                </Typography>
-                <Typography
-                  sx={{
-                    mt: 0.4,
-                    fontSize: 12.5,
-                    lineHeight: 1.6,
-                    color: 'text.secondary',
-                    maxWidth: '58ch',
-                  }}
-                >
-                  One project per client/engagement. Everything imported underneath it — stories,
-                  meetings, MD files — and every questionnaire generated from them carries this
-                  project.
-                </Typography>
-              </Box>
-              {activeProject ? (
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                  <Stamp label={'Active · ' + activeProject.name} color="primary.main" solid />
-                  <Button size="small" variant="text" onClick={() => selectProject(null)}>
-                    Clear
-                  </Button>
-                </Stack>
-              ) : null}
-            </Stack>
-
-            <Box
-              component="form"
-              onSubmit={handleCreateProject}
-              sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mt: 2 }}
-            >
-              <TextField
-                label="Project name"
-                value={projectName}
-                onChange={(event) => setProjectName(event.target.value)}
-                placeholder="e.g. Acme Plant 2 — process discovery"
-                sx={{ width: '100%' }}
-                slotProps={{ htmlInput: { maxLength: 120 } }}
-                required
-              />
-              <TextField
-                label="Description (optional)"
-                value={projectDescription}
-                onChange={(event) => setProjectDescription(event.target.value)}
-                placeholder="What is this engagement about?"
-                sx={{ width: '100%' }}
-                slotProps={{ htmlInput: { maxLength: 500 } }}
-              />
-              <Button
-                type="submit"
-                variant="contained"
-                disabled={isCreatingProject || projectName.trim().length < 2}
-                startIcon={
-                  isCreatingProject ? <CircularProgress size={15} color="inherit" /> : undefined
-                }
-                sx={{ flexShrink: 0, alignSelf: 'stretch', minHeight: 40 }}
+              <IconButton
+                size="small"
+                aria-label="Expand project panel"
+                title="Expand project panel"
+                onClick={() => setProjectRailCollapsed(false)}
               >
-                {isCreatingProject ? 'Creating…' : 'Create project'}
-              </Button>
-            </Box>
-            {projectError ? (
-              <Alert severity="error" sx={{ mt: 1.5 }}>
-                {projectError}
-              </Alert>
-            ) : null}
-
-            <Box sx={{ mt: 2 }}>
-              <MonoLabel sx={{ fontSize: 9.5 }}>
-                {projects.length
-                  ? 'Your projects · select one to bifurcate context'
-                  : 'No projects yet'}
-              </MonoLabel>
-              {projects.length === 0 ? (
-                <Typography sx={{ mt: 0.75, fontSize: 12.5, color: 'text.secondary' }}>
-                  Create the first project above — the Azure DevOps, Teams and MD file sections open
-                  underneath it.
-                </Typography>
+                <ChevronRightIcon fontSize="small" />
+              </IconButton>
+              {activeProject ? (
+                <Box
+                  title={activeProject.name}
+                  aria-label={'Active project: ' + activeProject.name}
+                  sx={{
+                    width: 36,
+                    height: 36,
+                    display: 'grid',
+                    placeItems: 'center',
+                    bgcolor: colors.spruce,
+                    color: '#f5f0e3',
+                    fontFamily: fonts.mono,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    borderRadius: '3px',
+                  }}
+                >
+                  {activeProject.name
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((word) => word[0]?.toUpperCase() ?? '')
+                    .join('')}
+                </Box>
               ) : (
-                <Stack spacing={1} sx={{ mt: 1 }}>
-                  {projects.map((project) => {
-                    const selected = activeProject?.id === project.id
-                    return (
-                      <Box
-                        key={project.id}
-                        component="button"
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => selectProject(selected ? null : project)}
-                        sx={{
-                          all: 'unset',
-                          cursor: 'pointer',
-                          boxSizing: 'border-box',
-                          width: '100%',
-                          textAlign: 'left',
-                          border: '1px solid ' + (selected ? colors.spruce : colors.border),
-                          borderLeft: '3px solid ' + (selected ? colors.brand : colors.border),
-                          bgcolor: selected ? colors.spruceSoft : colors.surfaceSubtle,
-                          px: 1.5,
-                          py: 1,
-                          transition: 'background-color 140ms ease, border-color 140ms ease',
-                          '&:hover': { bgcolor: selected ? colors.spruceSoft : colors.surfaceTint },
-                          '&:focus-visible': {
-                            outline: '2px solid',
-                            outlineColor: colors.brand,
-                            outlineOffset: 2,
-                          },
-                        }}
-                      >
-                        <Typography
-                          sx={{
-                            fontSize: 13,
-                            fontWeight: 600,
-                            lineHeight: 1.35,
-                            color: colors.ink,
-                          }}
-                        >
-                          {project.name}
-                        </Typography>
-                        {project.description ? (
-                          <Typography
-                            sx={{
-                              mt: 0.2,
-                              fontSize: 11.5,
-                              lineHeight: 1.45,
-                              color: 'text.secondary',
-                              display: '-webkit-box',
-                              WebkitLineClamp: 2,
-                              WebkitBoxOrient: 'vertical',
-                              overflow: 'hidden',
-                            }}
-                          >
-                            {project.description}
-                          </Typography>
-                        ) : null}
-                        <MonoLabel sx={{ fontSize: 8.5, mt: 0.5, display: 'block' }}>
-                          {selected ? 'Active project' : 'Select project'}
-                        </MonoLabel>
-                      </Box>
-                    )
-                  })}
-                </Stack>
+                <MonoLabel sx={{ fontSize: 9 }}>Root</MonoLabel>
               )}
             </Box>
-          </Panel>
+          ) : (
+            <Panel ticks sx={{ p: 2.25 }}>
+              <Stack
+                direction="row"
+                sx={{
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  gap: 2,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <Box>
+                  <MonoLabel color="secondary.main" sx={{ fontSize: 9.5, letterSpacing: '0.14em' }}>
+                    Root · Import context
+                  </MonoLabel>
+                  <Typography
+                    component="h2"
+                    sx={{
+                      fontFamily: fonts.display,
+                      fontSize: 17,
+                      fontWeight: 600,
+                      color: colors.ink,
+                      mt: 0.5,
+                    }}
+                  >
+                    Create project
+                  </Typography>
+                  <Typography
+                    sx={{
+                      mt: 0.4,
+                      fontSize: 12.5,
+                      lineHeight: 1.6,
+                      color: 'text.secondary',
+                      maxWidth: '58ch',
+                    }}
+                  >
+                    One project per client/engagement. Everything imported underneath it — stories,
+                    meetings, MD files — and every questionnaire generated from them carries this
+                    project.
+                  </Typography>
+                </Box>
+                {activeProject ? (
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                    <Stamp label={'Active · ' + activeProject.name} color="primary.main" solid />
+                    <Button size="small" variant="text" onClick={() => selectProject(null)}>
+                      Clear
+                    </Button>
+                    <IconButton
+                      size="small"
+                      aria-label="Collapse project panel"
+                      title="Collapse project panel — give the sources more space"
+                      onClick={() => setProjectRailCollapsed(true)}
+                      sx={{ flexShrink: 0 }}
+                    >
+                      <ChevronLeftIcon fontSize="small" />
+                    </IconButton>
+                  </Stack>
+                ) : (
+                  <IconButton
+                    size="small"
+                    aria-label="Collapse project panel"
+                    title="Collapse project panel — give the sources more space"
+                    onClick={() => setProjectRailCollapsed(true)}
+                    sx={{ flexShrink: 0 }}
+                  >
+                    <ChevronLeftIcon fontSize="small" />
+                  </IconButton>
+                )}
+              </Stack>
+
+              <Box
+                component="form"
+                onSubmit={handleCreateProject}
+                sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mt: 2 }}
+              >
+                <TextField
+                  label="Project name"
+                  value={projectName}
+                  onChange={(event) => setProjectName(event.target.value)}
+                  placeholder="e.g. Acme Plant 2 — process discovery"
+                  sx={{ width: '100%' }}
+                  slotProps={{ htmlInput: { maxLength: 120 } }}
+                  required
+                />
+                <TextField
+                  label="Description (optional)"
+                  value={projectDescription}
+                  onChange={(event) => setProjectDescription(event.target.value)}
+                  placeholder="What is this engagement about?"
+                  sx={{ width: '100%' }}
+                  slotProps={{ htmlInput: { maxLength: 500 } }}
+                />
+                <Button
+                  type="submit"
+                  variant="contained"
+                  disabled={isCreatingProject || projectName.trim().length < 2}
+                  startIcon={
+                    isCreatingProject ? <CircularProgress size={15} color="inherit" /> : undefined
+                  }
+                  sx={{ flexShrink: 0, alignSelf: 'stretch', minHeight: 40 }}
+                >
+                  {isCreatingProject ? 'Creating…' : 'Create project'}
+                </Button>
+              </Box>
+              {projectError ? (
+                <Alert severity="error" sx={{ mt: 1.5 }}>
+                  {projectError}
+                </Alert>
+              ) : null}
+
+              <Box sx={{ mt: 2 }}>
+                <MonoLabel sx={{ fontSize: 9.5 }}>
+                  {projects.length
+                    ? 'Your projects · select one to bifurcate context'
+                    : 'No projects yet'}
+                </MonoLabel>
+                {projects.length === 0 ? (
+                  <Typography sx={{ mt: 0.75, fontSize: 12.5, color: 'text.secondary' }}>
+                    Create the first project above — the Azure DevOps, Teams and MD file sections
+                    open underneath it.
+                  </Typography>
+                ) : (
+                  <Stack spacing={1} sx={{ mt: 1 }}>
+                    {projects.map((project) => {
+                      const selected = activeProject?.id === project.id
+                      return (
+                        <Box
+                          key={project.id}
+                          component="button"
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => selectProject(selected ? null : project)}
+                          sx={{
+                            all: 'unset',
+                            cursor: 'pointer',
+                            boxSizing: 'border-box',
+                            width: '100%',
+                            textAlign: 'left',
+                            border: '1px solid ' + (selected ? colors.spruce : colors.border),
+                            borderLeft: '3px solid ' + (selected ? colors.brand : colors.border),
+                            bgcolor: selected ? colors.spruceSoft : colors.surfaceSubtle,
+                            px: 1.5,
+                            py: 1,
+                            transition: 'background-color 140ms ease, border-color 140ms ease',
+                            '&:hover': {
+                              bgcolor: selected ? colors.spruceSoft : colors.surfaceTint,
+                            },
+                            '&:focus-visible': {
+                              outline: '2px solid',
+                              outlineColor: colors.brand,
+                              outlineOffset: 2,
+                            },
+                          }}
+                        >
+                          <Typography
+                            sx={{
+                              fontSize: 13,
+                              fontWeight: 600,
+                              lineHeight: 1.35,
+                              color: colors.ink,
+                            }}
+                          >
+                            {project.name}
+                          </Typography>
+                          {project.description ? (
+                            <Typography
+                              sx={{
+                                mt: 0.2,
+                                fontSize: 11.5,
+                                lineHeight: 1.45,
+                                color: 'text.secondary',
+                                display: '-webkit-box',
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              {project.description}
+                            </Typography>
+                          ) : null}
+                          <MonoLabel sx={{ fontSize: 8.5, mt: 0.5, display: 'block' }}>
+                            {selected ? 'Active project' : 'Select project'}
+                          </MonoLabel>
+                        </Box>
+                      )
+                    })}
+                  </Stack>
+                )}
+              </Box>
+            </Panel>
+          )}
         </Box>
 
         <Box sx={{ minWidth: 0 }}>
@@ -1206,6 +1283,7 @@ export function ImportContextTab({
                       display: 'grid',
                       gridTemplateColumns: { xs: '1fr', lg: '0.82fr 1.18fr' },
                       alignItems: 'stretch',
+                      minHeight: 0,
                     }}
                   >
                     <Box
@@ -1214,6 +1292,11 @@ export function ImportContextTab({
                         borderBottom: { xs: '1px solid', lg: 'none' },
                         borderColor: 'divider',
                         p: 2,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        height: { xs: 'auto', lg: 'min(68vh, 620px)' },
+                        minHeight: 0,
+                        overflow: { xs: 'visible', lg: 'hidden' },
                       }}
                     >
                       <Stack
@@ -1223,6 +1306,7 @@ export function ImportContextTab({
                           justifyContent: 'space-between',
                           gap: 1.5,
                           mb: 1.25,
+                          flexShrink: 0,
                         }}
                       >
                         <Box sx={{ minWidth: 0 }}>
@@ -1283,20 +1367,29 @@ export function ImportContextTab({
                           </Stack>
                         ) : null}
                       </Stack>
-                      {isLoadingAdo ? (
-                        <Box sx={{ py: 2 }}>
-                          <MonoLabel>Loading Epic…</MonoLabel>
-                        </Box>
-                      ) : !epic ? (
-                        <Typography
-                          sx={{ py: 2, fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}
-                        >
-                          Enter an Epic ticket number above and click Load Epic to see its Features
-                          and User stories.
-                        </Typography>
-                      ) : (
-                        <Box sx={{ display: 'grid', gap: 0.25 }}>{renderTreeNode(epic, 0)}</Box>
-                      )}
+                      <Box
+                        sx={{
+                          flexGrow: 1,
+                          minHeight: 0,
+                          overflowY: { xs: 'visible', lg: 'auto' },
+                          pr: 0.5,
+                        }}
+                      >
+                        {isLoadingAdo ? (
+                          <Box sx={{ py: 2 }}>
+                            <MonoLabel>Loading Epic…</MonoLabel>
+                          </Box>
+                        ) : !epic ? (
+                          <Typography
+                            sx={{ py: 2, fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}
+                          >
+                            Enter an Epic ticket number above and click Load Epic to see its
+                            Features and User stories.
+                          </Typography>
+                        ) : (
+                          <Box sx={{ display: 'grid', gap: 0.25 }}>{renderTreeNode(epic, 0)}</Box>
+                        )}
+                      </Box>
                       <Typography
                         sx={{
                           mt: 2,
@@ -1306,13 +1399,22 @@ export function ImportContextTab({
                           fontSize: 11.5,
                           lineHeight: 1.65,
                           color: 'text.secondary',
+                          flexShrink: 0,
                         }}
                       >
                         Epic → Feature → User story. Select a story to see its details.
                       </Typography>
                     </Box>
 
-                    <Box sx={{ p: { xs: 2, md: 2.75 }, minWidth: 0 }}>
+                    <Box
+                      sx={{
+                        p: { xs: 2, md: 2.75 },
+                        minWidth: 0,
+                        height: { xs: 'auto', lg: 'min(68vh, 620px)' },
+                        minHeight: 0,
+                        overflowY: { xs: 'visible', lg: 'auto' },
+                      }}
+                    >
                       {isLoadingDesign ? (
                         <Box sx={{ py: 3 }}>
                           <MonoLabel>Loading story details…</MonoLabel>
