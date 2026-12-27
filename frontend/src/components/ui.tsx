@@ -285,72 +285,64 @@ export function PageHeader({
     <Box
       component="header"
       sx={{
-        borderRadius: 0,
         border: 'none',
-        borderBottom: '1px solid ' + colors.ink,
-        boxShadow: 'none',
+        borderBottom: '1px solid ' + colors.border,
         bgcolor: 'transparent',
-        pt: { xs: 1.5, md: 2 },
-        pb: { xs: 2, md: 2.5 },
-        mb: { xs: 3, md: 4 },
+        pb: 1.5,
       }}
     >
       <Box
         sx={{
           display: 'flex',
           flexDirection: { xs: 'column', sm: 'row' },
-          alignItems: { xs: 'flex-start', sm: 'flex-end' },
+          alignItems: { xs: 'flex-start', sm: 'center' },
           justifyContent: 'space-between',
-          gap: 2,
+          gap: 1.5,
         }}
       >
-        <Box sx={{ minWidth: 0, maxWidth: 760 }}>
-          {eyebrow ? (
+        <Box sx={{ minWidth: 0, maxWidth: 900 }}>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
+            {eyebrow ? (
+              <Typography
+                component="span"
+                sx={{
+                  fontFamily: fonts.mono,
+                  fontSize: 9.5,
+                  fontWeight: 500,
+                  letterSpacing: '0.12em',
+                  textTransform: 'uppercase',
+                  color: colors.brand,
+                  flexShrink: 0,
+                }}
+              >
+                {eyebrow}
+              </Typography>
+            ) : null}
             <Typography
-              component="span"
+              component="h1"
               sx={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 1,
-                mb: 0.75,
-                fontFamily: fonts.mono,
-                fontSize: 10,
-                fontWeight: 500,
-                letterSpacing: '0.12em',
-                textTransform: 'uppercase',
-                color: colors.brand,
+                fontFamily: fonts.display,
+                fontSize: { xs: 22, md: 26 },
+                fontWeight: 600,
+                lineHeight: 1.1,
+                letterSpacing: '-0.02em',
+                color: colors.ink,
               }}
             >
-              <Box
-                component="span"
-                aria-hidden
-                sx={{ width: 18, height: '1px', bgcolor: colors.brand, display: 'inline-block' }}
-              />
-              {eyebrow}
+              {title}
             </Typography>
-          ) : null}
-          <Typography
-            component="h1"
-            sx={{
-              fontFamily: fonts.display,
-              fontSize: { xs: 30, md: 40 },
-              fontWeight: 500,
-              lineHeight: 1.02,
-              letterSpacing: '-0.025em',
-              color: colors.ink,
-              fontOpticalSizing: 'auto',
-            }}
-          >
-            {title}
-          </Typography>
+          </Stack>
           {description ? (
             <Typography
               sx={{
-                mt: 1.25,
-                fontSize: { xs: 13.5, md: 14.5 },
-                lineHeight: 1.65,
+                mt: 0.4,
+                fontSize: 12.5,
+                lineHeight: 1.5,
                 color: 'text.secondary',
-                maxWidth: '62ch',
+                display: '-webkit-box',
+                WebkitLineClamp: 1,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
               }}
             >
               {description}

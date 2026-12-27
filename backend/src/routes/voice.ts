@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from '../auth'
 import { config } from '../config'
 import { HttpError } from '../errors'
 import { createVoiceTicket } from '../sharedState'
+import { matchesAudience } from '../profile'
 import {
   createVoiceSession,
   deleteVoiceSession,
@@ -16,6 +17,7 @@ import {
   listVoiceSessionsForUser,
   pauseVoiceSession,
   renameVoiceSession,
+  visibleQuestionsForSme,
 } from '../store'
 import { getVoiceSessionState } from '../voice/sessionService'
 import type { AnswerValue } from '../types'
@@ -63,9 +65,17 @@ voiceRouter.post('/sessions', async (req, res, next) => {
     }
     const input = createSessionSchema.parse(req.body)
     const dayKey = input.dayKey ?? serverDayKey()
-    const assessment = await getAssessmentById(input.assessmentId)
-    if (!assessment || assessment.status !== 'published') {
+    const rawAssessment = await getAssessmentById(input.assessmentId)
+    if (
+      !rawAssessment ||
+      rawAssessment.status !== 'published' ||
+      !matchesAudience(req.user!, rawAssessment.audience)
+    ) {
       throw new HttpError(404, 'Published assessment not found')
+    }
+    const assessment = {
+      ...rawAssessment,
+      questions: visibleQuestionsForSme(rawAssessment, req.user!),
     }
     if (await hasSubmission(assessment.id, req.user!.id)) {
       throw new HttpError(409, 'You have already submitted this questionnaire')
@@ -151,8 +161,12 @@ voiceRouter.get('/sessions/:id', async (req, res, next) => {
     const session = await getVoiceSession(req.params.id)
     if (!session || session.smeId !== req.user!.id)
       throw new HttpError(404, 'Voice session not found')
-    const assessment = await getAssessmentById(session.assessmentId)
-    if (!assessment) throw new HttpError(404, 'Assessment not found')
+    const rawAssessment = await getAssessmentById(session.assessmentId)
+    if (!rawAssessment) throw new HttpError(404, 'Assessment not found')
+    const assessment = {
+      ...rawAssessment,
+      questions: visibleQuestionsForSme(rawAssessment, req.user!),
+    }
     const state = getVoiceSessionState(session, assessment)
     res.json({
       session: {

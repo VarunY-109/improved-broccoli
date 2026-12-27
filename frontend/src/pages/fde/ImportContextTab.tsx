@@ -11,6 +11,7 @@ import ScheduleIcon from '@mui/icons-material/Schedule'
 import SearchIcon from '@mui/icons-material/Search'
 import SlideshowIcon from '@mui/icons-material/Slideshow'
 import TableChartIcon from '@mui/icons-material/TableChart'
+import UploadFileIcon from '@mui/icons-material/UploadFile'
 import {
   Alert,
   Avatar,
@@ -27,7 +28,8 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ChangeEvent, DragEvent } from 'react'
 import { EmptyState, MonoLabel, Panel, Stamp } from '../../components/ui'
 import {
   clearEpicRefreshSetting,
@@ -36,6 +38,7 @@ import {
   fetchMeetingInsights,
   fetchStoryDesign,
   fetchTeamsMeetings,
+  generateQuestionnaireFromMarkdown,
   generateQuestionnaireFromMeeting,
   generateQuestionnaireFromStory,
   saveEpicRefreshSetting,
@@ -49,7 +52,7 @@ import type {
   StoryDesign,
   TeamsMeeting,
 } from '../../types'
-import type { AttachedMeeting, AttachedStory } from './types'
+import type { AttachedMarkdown, AttachedMeeting, AttachedStory } from './types'
 
 function pad(value: number): string {
   return String(value).padStart(2, '0')
@@ -164,11 +167,14 @@ function SourceTab({
 export function ImportContextTab({
   attachedStory,
   attachedMeeting,
+  attachedMarkdown,
   onStoryDraft,
   onMeetingDraft,
+  onMarkdownDraft,
 }: {
   attachedStory: AttachedStory | null
   attachedMeeting: AttachedMeeting | null
+  attachedMarkdown: AttachedMarkdown | null
   onStoryDraft: (result: {
     draft: GeneratedQuestionnaireDraft
     story: AttachedStory
@@ -181,8 +187,23 @@ export function ImportContextTab({
     model: string
     notesUsed: number
   }) => void
+  onMarkdownDraft: (result: {
+    draft: GeneratedQuestionnaireDraft
+    markdown: AttachedMarkdown
+    model: string
+    chars: number
+    truncated: boolean
+  }) => void
 }) {
-  const [sourceTab, setSourceTab] = useState<'ado' | 'teams'>('ado')
+  const [sourceTab, setSourceTab] = useState<'ado' | 'teams' | 'md'>('ado')
+  const mdInputRef = useRef<HTMLInputElement>(null)
+  const [mdFile, setMdFile] = useState<{ fileName: string; title: string; content: string } | null>(
+    null,
+  )
+  const [mdTitle, setMdTitle] = useState('')
+  const [mdError, setMdError] = useState('')
+  const [isDragOverMd, setIsDragOverMd] = useState(false)
+  const [isGeneratingFromMarkdown, setIsGeneratingFromMarkdown] = useState(false)
   const [teamsSource, setTeamsSource] = useState<'demo' | 'graph'>('demo')
   const [meetings, setMeetings] = useState<TeamsMeeting[]>([])
   const [meetingDateFrom, setMeetingDateFrom] = useState('')
@@ -464,6 +485,74 @@ export function ImportContextTab({
     }
   }
 
+  async function handleMarkdownFile(file: File) {
+    setMdError('')
+    const lower = file.name.toLowerCase()
+    if (!lower.endsWith('.md') && !lower.endsWith('.markdown')) {
+      setMdError('Please choose a Markdown (.md) file.')
+      return
+    }
+    try {
+      const raw = await file.text()
+      if (raw.trim().length < 20) {
+        setMdError('That file has almost no text. Add a bit more context and try again.')
+        return
+      }
+      const content = raw.length > 60000 ? raw.slice(0, 60000) : raw
+      const heading = content
+        .split('\n')
+        .find((line) => line.trim().startsWith('# '))
+        ?.trim()
+        .replace(/^#+\s*/, '')
+      const fallbackTitle = file.name.replace(/\.(md|markdown)$/i, '').replace(/[-_]+/g, ' ')
+      setMdFile({ fileName: file.name, title: heading || fallbackTitle, content })
+      setMdTitle(heading || fallbackTitle)
+    } catch {
+      setMdError('Could not read that file. Please try another .md file.')
+    }
+  }
+
+  function onMarkdownInputChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (file) void handleMarkdownFile(file)
+  }
+
+  function onMarkdownDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault()
+    setIsDragOverMd(false)
+    const file = event.dataTransfer.files?.[0]
+    if (file) void handleMarkdownFile(file)
+  }
+
+  async function handleGenerateFromMarkdown() {
+    if (!mdFile) return
+    setMdError('')
+    setIsGeneratingFromMarkdown(true)
+    try {
+      const result = await generateQuestionnaireFromMarkdown({
+        fileName: mdFile.fileName,
+        title: mdTitle.trim() || undefined,
+        content: mdFile.content,
+      })
+      onMarkdownDraft({
+        draft: result.draft,
+        markdown: { fileName: result.file.fileName, title: result.file.title },
+        model: result.model,
+        chars: result.file.chars,
+        truncated: result.file.truncated,
+      })
+    } catch (mdGenerateError) {
+      setMdError(
+        mdGenerateError instanceof Error
+          ? mdGenerateError.message
+          : 'Could not generate from the Markdown file',
+      )
+    } finally {
+      setIsGeneratingFromMarkdown(false)
+    }
+  }
+
   async function handleGenerateFromMeeting() {
     if (!selectedMeeting) return
     setTeamsError('')
@@ -632,7 +721,7 @@ export function ImportContextTab({
   function refreshActiveSource() {
     if (sourceTab === 'ado') {
       if (epicIdInput.trim()) void lookupEpic(epicIdInput)
-    } else {
+    } else if (sourceTab === 'teams') {
       void loadTeamsMeetings()
     }
   }
@@ -641,8 +730,9 @@ export function ImportContextTab({
     <Box>
       <Typography sx={{ fontSize: 13, lineHeight: 1.6, color: 'text.secondary', mb: 2 }}>
         For Azure DevOps, enter an Epic ticket number to load its Features and User stories. Pick a
-        user story or meeting, then generate a draft questionnaire from its details. The draft opens
-        in Create for review. Nothing is published automatically.
+        user story or meeting, then generate a draft questionnaire from its details. Or upload a
+        Markdown (.md) file and generate from its contents. The draft opens in Create for review.
+        Nothing is published automatically.
       </Typography>
 
       <Stack
@@ -655,6 +745,13 @@ export function ImportContextTab({
         ) : null}
         {attachedMeeting ? (
           <Stamp label="Teams meeting attached" color="success.main" solid />
+        ) : null}
+        {attachedMarkdown ? (
+          <Stamp
+            label={'Markdown · ' + attachedMarkdown.fileName + ' attached'}
+            color="success.main"
+            solid
+          />
         ) : null}
       </Stack>
 
@@ -682,6 +779,12 @@ export function ImportContextTab({
               meta={'Meetings · ' + (teamsSource === 'demo' ? 'demo data' : 'live')}
               onClick={() => setSourceTab('teams')}
             />
+            <SourceTab
+              active={sourceTab === 'md'}
+              label="MD files"
+              meta={attachedMarkdown ? attachedMarkdown.fileName : 'Markdown · upload a .md file'}
+              onClick={() => setSourceTab('md')}
+            />
           </Stack>
           <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', px: 2, py: 1 }}>
             <Box
@@ -690,15 +793,19 @@ export function ImportContextTab({
                 height: 6,
                 borderRadius: '50%',
                 bgcolor:
-                  (sourceTab === 'ado' ? adoSource : teamsSource) === 'demo'
-                    ? 'warning.main'
-                    : 'success.main',
+                  sourceTab === 'md'
+                    ? 'success.main'
+                    : (sourceTab === 'ado' ? adoSource : teamsSource) === 'demo'
+                      ? 'warning.main'
+                      : 'success.main',
               }}
             />
             <MonoLabel sx={{ fontSize: 9 }}>
-              {(sourceTab === 'ado' ? adoSource : teamsSource) === 'demo'
-                ? 'Synthetic demo'
-                : 'Connected'}
+              {sourceTab === 'md'
+                ? 'Local file'
+                : (sourceTab === 'ado' ? adoSource : teamsSource) === 'demo'
+                  ? 'Synthetic demo'
+                  : 'Connected'}
             </MonoLabel>
             <IconButton
               aria-label="Refresh active source"
@@ -1192,7 +1299,7 @@ export function ImportContextTab({
               </Box>
             </Box>
           </Box>
-        ) : (
+        ) : sourceTab === 'teams' ? (
           <Box>
             {teamsError ? (
               <Alert severity="error" sx={{ m: 2 }}>
@@ -1758,7 +1865,136 @@ export function ImportContextTab({
               </Box>
             </Box>
           </Box>
-        )}
+        ) : null}
+
+        {sourceTab === 'md' ? (
+          <Box sx={{ p: { xs: 2, md: 2.5 } }}>
+            <Stack spacing={2}>
+              <Typography sx={{ fontSize: 13, lineHeight: 1.65, color: 'text.secondary' }}>
+                Upload a Markdown file — a process guide, SOP, meeting notes export, or a handover
+                doc. We preview it here, then generate a draft questionnaire from its text. Only the
+                first 12,000 characters feed generation; the file name is saved on the questionnaire
+                for traceability.
+              </Typography>
+
+              <Box
+                onDragOver={(event) => {
+                  event.preventDefault()
+                  setIsDragOverMd(true)
+                }}
+                onDragLeave={() => setIsDragOverMd(false)}
+                onDrop={onMarkdownDrop}
+                sx={{
+                  border: '1px dashed',
+                  borderColor: isDragOverMd ? colors.brand : colors.border,
+                  bgcolor: isDragOverMd ? colors.brandSoft : colors.surfaceSubtle,
+                  px: 3,
+                  py: 4,
+                  textAlign: 'center',
+                  transition: 'background-color 140ms ease, border-color 140ms ease',
+                }}
+              >
+                <UploadFileIcon sx={{ fontSize: 30, color: colors.brand }} />
+                <Typography sx={{ mt: 1, fontSize: 14, fontWeight: 600, color: colors.ink }}>
+                  {mdFile ? mdFile.fileName : 'Drop a .md file here'}
+                </Typography>
+                <Typography sx={{ mt: 0.4, fontSize: 12, color: 'text.secondary' }}>
+                  {mdFile
+                    ? mdFile.content.length.toLocaleString() + ' characters loaded'
+                    : 'or browse your files — Markdown only'}
+                </Typography>
+                <input
+                  ref={mdInputRef}
+                  type="file"
+                  accept=".md,.markdown,text/markdown"
+                  onChange={onMarkdownInputChange}
+                  style={{ display: 'none' }}
+                  aria-label="Choose a Markdown file"
+                />
+                <Button
+                  variant="outlined"
+                  sx={{ mt: 1.75 }}
+                  onClick={() => mdInputRef.current?.click()}
+                >
+                  {mdFile ? 'Choose a different file' : 'Choose .md file'}
+                </Button>
+              </Box>
+
+              {mdFile ? (
+                <>
+                  <TextField
+                    label="Process title for generation"
+                    value={mdTitle}
+                    onChange={(event) => setMdTitle(event.target.value)}
+                    helperText="Defaults to the file's first heading, or its file name."
+                    slotProps={{ htmlInput: { maxLength: 200 } }}
+                  />
+                  {mdFile.content.length > 12000 ? (
+                    <Alert severity="info">
+                      This file is longer than 12,000 characters — generation will use the first
+                      12,000. Put the most relevant sections first.
+                    </Alert>
+                  ) : null}
+                  <Box>
+                    <MonoLabel sx={{ fontSize: 9.5 }}>Preview</MonoLabel>
+                    <Box
+                      sx={{
+                        mt: 1,
+                        maxHeight: 320,
+                        overflowY: 'auto',
+                        border: '1px solid ' + colors.borderSoft,
+                        bgcolor: colors.surfaceSubtle,
+                        p: 2,
+                        fontFamily: fonts.mono,
+                        fontSize: 12,
+                        lineHeight: 1.65,
+                        color: 'text.secondary',
+                        whiteSpace: 'pre-wrap',
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {mdFile.content}
+                    </Box>
+                  </Box>
+                  <Stack
+                    direction="row"
+                    spacing={1.25}
+                    sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}
+                  >
+                    <Button
+                      variant="contained"
+                      startIcon={
+                        isGeneratingFromMarkdown ? (
+                          <CircularProgress size={16} color="inherit" />
+                        ) : (
+                          <AutoAwesomeIcon />
+                        )
+                      }
+                      onClick={() => void handleGenerateFromMarkdown()}
+                      disabled={isGeneratingFromMarkdown}
+                    >
+                      {isGeneratingFromMarkdown
+                        ? 'Generating draft…'
+                        : 'Generate draft questionnaire'}
+                    </Button>
+                    <Button
+                      variant="text"
+                      onClick={() => {
+                        setMdFile(null)
+                        setMdTitle('')
+                        setMdError('')
+                      }}
+                    >
+                      Clear file
+                    </Button>
+                  </Stack>
+                </>
+              ) : null}
+
+              {mdError ? <Alert severity="error">{mdError}</Alert> : null}
+            </Stack>
+          </Box>
+        ) : null}
       </Panel>
 
       <Dialog

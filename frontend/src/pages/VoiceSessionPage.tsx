@@ -26,7 +26,7 @@ import type { KeyboardEvent } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AppHeader } from '../components/AppHeader'
 import { VoiceSignal } from '../components/VoiceSignal'
-import { MonoLabel, PageFooter, Panel, Stamp } from '../components/ui'
+import { MonoLabel, Panel, Stamp } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { localDayKey } from '../lib/day'
 import {
@@ -763,40 +763,57 @@ export function VoiceSessionPage() {
               : 'Completed'
 
   return (
-    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <Box
+      sx={{
+        height: '100dvh',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        bgcolor: 'background.default',
+      }}
+    >
       <AppHeader />
       <Box
         component="main"
         sx={{
           flexGrow: 1,
-          maxWidth: 1440,
-          mx: 'auto',
+          minHeight: 0,
+          overflowY: { xs: 'auto', md: 'hidden' },
           width: '100%',
-          px: { xs: 2, md: 4 },
-          py: { xs: 2, md: 3 },
+          px: { xs: 2, md: 3 },
+          py: { xs: 2, md: 2.5 },
+          display: 'flex',
+          flexDirection: 'column',
         }}
       >
         <Box
           sx={{
             display: 'grid',
             gridTemplateColumns: { xs: '1fr', md: '300px minmax(0, 1fr)' },
-            gap: 3,
-            alignItems: 'start',
+            gap: 2.5,
+            alignItems: { xs: 'start', md: 'stretch' },
+            flexGrow: 1,
+            minHeight: 0,
+            height: { md: '100%' },
           }}
         >
           <Box
             component="aside"
             sx={{
-              position: { md: 'sticky' },
-              top: { md: 88 },
-              maxHeight: { md: 'calc(100vh - 110px)' },
               display: 'flex',
               flexDirection: 'column',
               minHeight: 0,
+              height: { md: '100%' },
             }}
           >
             <Panel
-              sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}
+              sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                minHeight: 0,
+                height: '100%',
+                overflow: 'hidden',
+              }}
             >
               <Box
                 sx={{
@@ -981,7 +998,15 @@ export function VoiceSessionPage() {
             </Panel>
           </Box>
 
-          <Box sx={{ minWidth: 0 }}>
+          <Box
+            sx={{
+              minWidth: 0,
+              minHeight: 0,
+              height: { md: '100%' },
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
             {error ? (
               <Alert severity="error" sx={{ mb: 2 }}>
                 {error}
@@ -992,8 +1017,9 @@ export function VoiceSessionPage() {
               sx={{
                 display: 'flex',
                 flexDirection: 'column',
-                height: { md: 'calc(100vh - 110px)' },
-                minHeight: 480,
+                height: { md: '100%' },
+                flexGrow: 1,
+                minHeight: { xs: 480, md: 0 },
                 overflow: 'hidden',
               }}
             >
@@ -1070,7 +1096,7 @@ export function VoiceSessionPage() {
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 1.5,
-                  minHeight: 260,
+                  minHeight: 0,
                   bgcolor: colors.surfaceSubtle,
                 }}
               >
@@ -1479,7 +1505,6 @@ export function VoiceSessionPage() {
           </Box>
         </Box>
       </Box>
-      <PageFooter note="Voice sessions are private to you. Only your anonymised insights and quotes ever reach an FDE." />
 
       <Dialog
         open={Boolean(renameTarget)}

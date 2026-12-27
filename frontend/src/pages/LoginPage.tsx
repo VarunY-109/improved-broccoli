@@ -487,8 +487,8 @@ export function LoginPage() {
             component="h1"
             sx={{
               fontFamily: fonts.display,
-              fontSize: 'clamp(36px, 5.6vh, 60px)',
-              fontWeight: 400,
+              fontSize: 'clamp(32px, 4.6vh, 44px)',
+              fontWeight: 600,
               lineHeight: 1.02,
               letterSpacing: '-0.03em',
               color: colors.ink,

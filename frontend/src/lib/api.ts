@@ -14,6 +14,7 @@ import type {
   TeamsMeeting,
   StoryDesign,
   PublicUser,
+  ProfileInput,
   Role,
 } from '../types'
 
@@ -60,6 +61,20 @@ export async function loginRequest(
   password: string,
 ): Promise<{ token: string; user: PublicUser }> {
   return request('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+}
+
+export async function updateProfile(
+  input: ProfileInput,
+): Promise<{ token: string; user: PublicUser }> {
+  return request('/api/auth/profile', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function fetchUsers(): Promise<PublicUser[]> {
+  const data = await request<{ users: PublicUser[] }>('/api/auth/users')
+  return data.users
 }
 
 export async function fetchMe(): Promise<PublicUser> {
@@ -136,6 +151,21 @@ export async function generateQuestionnaireDraft(
   return request('/api/ai/generate-questionnaire', {
     method: 'POST',
     body: JSON.stringify({ processTitle, processContext }),
+  })
+}
+
+export async function generateQuestionnaireFromMarkdown(input: {
+  fileName: string
+  title?: string
+  content: string
+}): Promise<{
+  draft: GeneratedQuestionnaireDraft
+  model: string
+  file: { fileName: string; title: string; chars: number; truncated: boolean }
+}> {
+  return request('/api/ai/generate-from-markdown', {
+    method: 'POST',
+    body: JSON.stringify(input),
   })
 }
 

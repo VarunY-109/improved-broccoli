@@ -3,10 +3,12 @@ import { getStoryDesign } from '../ado/client'
 import type { StoryDesign } from '../ado/types'
 import { HttpError } from '../errors'
 import { getCachedStoryDesign, setCachedStoryDesign } from '../sharedState'
+import { matchesAudience } from '../profile'
 import {
   clearAssessmentProgress,
   countSessionPerspectives,
   createSubmission,
+  findUserById,
   finishVoiceSession,
   getAssessmentById,
   getVoiceSession,
@@ -15,7 +17,9 @@ import {
   listVoicePerspectives,
   saveAssessmentDraft,
   saveVoicePerspective,
+  toPublicUser,
   updateVoiceSessionState,
+  visibleQuestionsForSme,
 } from '../store'
 import type {
   AnswerValue,
@@ -26,6 +30,17 @@ import type {
 } from '../types'
 
 type ToolResult = Record<string, unknown>
+
+/** Assessment with questions filtered to what this SME may answer. */
+async function loadAssessmentForSession(session: VoiceSession): Promise<Assessment | null> {
+  const raw = await getAssessmentById(session.assessmentId)
+  if (!raw) return null
+  const stored = await findUserById(session.smeId)
+  if (!stored) return raw
+  const sme = toPublicUser(stored)
+  if (!matchesAudience(sme, raw.audience)) return { ...raw, questions: [] }
+  return { ...raw, questions: visibleQuestionsForSme(raw, sme) }
+}
 
 async function loadDesign(assessment: Assessment): Promise<StoryDesign | null> {
   if (!assessment.adoStoryId) return null
@@ -64,7 +79,9 @@ export function getVoiceSessionState(session: VoiceSession, assessment: Assessme
         ? toPublicQuestion(current, currentIndex, assessment.questions.length)
         : null,
     draftAnswers: session.draftAnswers,
-    answeredCount: Object.keys(session.draftAnswers).length,
+    answeredCount: Object.keys(session.draftAnswers).filter((id) =>
+      assessment.questions.some((question) => question.id === id),
+    ).length,
     totalQuestions: assessment.questions.length,
   }
 }
@@ -101,7 +118,7 @@ export async function appendVoiceTranscript(
   if (!trimmed) return
   const session = await getVoiceSession(sessionId)
   if (!session) return
-  const assessment = await getAssessmentById(session.assessmentId)
+  const assessment = await loadAssessmentForSession(session)
   if (!assessment) return
   const transcript = [...session.transcript, { role, text: trimmed, at: new Date().toISOString() }]
   await persist(session, assessment, session.draftAnswers, session.rationales, transcript)
@@ -392,7 +409,7 @@ export async function executeVoiceTool(
 ): Promise<ToolResult> {
   const session = await getVoiceSession(sessionId)
   if (!session) throw new HttpError(404, 'Voice session not found')
-  const assessment = await getAssessmentById(session.assessmentId)
+  const assessment = await loadAssessmentForSession(session)
   if (!assessment) throw new HttpError(404, 'Assessment not found')
   if (session.status !== 'active') return { error: 'This voice session has ended.' }
 
@@ -672,11 +689,17 @@ export async function executeVoiceTool(
     }
     // Voice profile fields were confirmed at session start; smoke-level defaults are
     // replaced by the SME profile values passed in via the session creation profile.
+    const smeStored = await findUserById(session.smeId)
+    const smeProfile = smeStored ? toPublicUser(smeStored) : null
     const submission = await createSubmission({
       assessmentId: assessment.id,
       smeId: session.smeId,
       yearsExperience: session.yearsExperience,
       aiToolExperience: session.aiToolExperience,
+      domain: smeProfile?.domain ?? null,
+      functionArea: smeProfile?.functionArea ?? null,
+      region: smeProfile?.region ?? null,
+      site: smeProfile?.site ?? null,
       answers: session.draftAnswers,
       rationales: session.rationales,
     })

@@ -11,6 +11,31 @@ export interface PublicUser {
   title: string
   yearsExperience: number | null
   aiToolExperience: AiToolExperience | null
+  domain: string | null
+  functionArea: string | null
+  region: string | null
+  site: string | null
+}
+
+export interface ProfileInput {
+  name: string
+  title: string
+  yearsExperience: number | null
+  aiToolExperience: AiToolExperience | null
+  domain: string | null
+  functionArea: string | null
+  region: string | null
+  site: string | null
+}
+
+/** Attribute-based audience rule; empty/absent matches every SME. */
+export interface AudienceRule {
+  domains?: string[]
+  functionAreas?: string[]
+  regions?: string[]
+  sites?: string[]
+  minYears?: number | null
+  aiLevels?: AiToolExperience[]
 }
 
 export interface Question {
@@ -18,6 +43,7 @@ export interface Question {
   type: QuestionType
   text: string
   options: string[]
+  audience: AudienceRule | null
 }
 
 export interface Assessment {
@@ -32,6 +58,9 @@ export interface Assessment {
   teamsMeetingId: string | null
   teamsMeetingTitle: string | null
   teamsSource: string | null
+  mdFileName: string | null
+  mdTitle: string | null
+  audience: AudienceRule | null
   questions: Question[]
   createdAt: string
   questionCount: number
@@ -43,19 +72,28 @@ export interface QuestionDraft {
   type: QuestionType
   text: string
   optionsText: string
+  audience?: AudienceRule | null
 }
 
 export interface CreateAssessmentInput {
   title: string
   description: string
   status: AssessmentStatus
-  questions: { type: QuestionType; text: string; options?: string[] }[]
+  questions: {
+    type: QuestionType
+    text: string
+    options?: string[]
+    audience?: AudienceRule | null
+  }[]
   adoStoryId?: string
   adoStoryTitle?: string
   adoSource?: 'demo' | 'ado'
   teamsMeetingId?: string
   teamsMeetingTitle?: string
   teamsSource?: 'demo' | 'graph'
+  mdFileName?: string
+  mdTitle?: string
+  audience?: AudienceRule | null
 }
 
 export interface SegmentSummary {
@@ -89,6 +127,9 @@ export interface QuestionSummary {
   segments: {
     byExperience: SegmentSummary[]
     byAiExperience: SegmentSummary[]
+    byDomain: SegmentSummary[]
+    byFunction: SegmentSummary[]
+    byRegion: SegmentSummary[]
   }
 }
 

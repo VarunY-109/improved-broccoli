@@ -11,12 +11,13 @@ import {
 import { useMemo, useState } from 'react'
 import { EmptyState, Metric, MonoLabel, Panel, Stamp } from '../../components/ui'
 import { deriveSignalBrief, verdictLabel } from '../../lib/analysis'
+import { audienceSummary, isEmptyAudience } from '../../lib/profileOptions'
 import type { SignalVerdict } from '../../lib/analysis'
 import { colors, fonts } from '../../theme'
 import type { Assessment, AssessmentSummary } from '../../types'
 import { SignalBrief } from './SignalBrief'
 
-type SegmentView = 'overall' | 'experience' | 'ai'
+type SegmentView = 'overall' | 'experience' | 'ai' | 'domain' | 'function' | 'region'
 
 function pad(value: number): string {
   return String(value).padStart(2, '0')
@@ -316,6 +317,27 @@ export function QuestionnairesTab({
                   >
                     {summary.assessment.description}
                   </Typography>
+                  {!isEmptyAudience(summary.assessment.audience) ||
+                  summary.assessment.mdFileName ? (
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      sx={{ mt: 1.25, flexWrap: 'wrap', rowGap: 0.75 }}
+                    >
+                      {!isEmptyAudience(summary.assessment.audience) ? (
+                        <Stamp
+                          label={'Audience · ' + audienceSummary(summary.assessment.audience)}
+                          color="primary.main"
+                        />
+                      ) : null}
+                      {summary.assessment.mdFileName ? (
+                        <Stamp
+                          label={'Markdown · ' + summary.assessment.mdFileName}
+                          color="success.main"
+                        />
+                      ) : null}
+                    </Stack>
+                  ) : null}
                 </Box>
                 <Box sx={{ textAlign: 'right', minWidth: 72 }}>
                   <Typography
@@ -378,6 +400,15 @@ export function QuestionnairesTab({
                   <ToggleButton value="ai" sx={{ textTransform: 'none' }}>
                     By AI familiarity
                   </ToggleButton>
+                  <ToggleButton value="domain" sx={{ textTransform: 'none' }}>
+                    By domain
+                  </ToggleButton>
+                  <ToggleButton value="function" sx={{ textTransform: 'none' }}>
+                    By function
+                  </ToggleButton>
+                  <ToggleButton value="region" sx={{ textTransform: 'none' }}>
+                    By region
+                  </ToggleButton>
                 </ToggleButtonGroup>
                 <Typography
                   sx={{
@@ -401,7 +432,13 @@ export function QuestionnairesTab({
                       ? item.segments.byExperience
                       : segmentView === 'ai'
                         ? item.segments.byAiExperience
-                        : []
+                        : segmentView === 'domain'
+                          ? item.segments.byDomain
+                          : segmentView === 'function'
+                            ? item.segments.byFunction
+                            : segmentView === 'region'
+                              ? item.segments.byRegion
+                              : []
                   const insight = brief?.insights[questionIndex]
                   return (
                     <Box
@@ -559,7 +596,13 @@ export function QuestionnairesTab({
                           <MonoLabel sx={{ fontSize: 9.5 }}>
                             {segmentView === 'experience'
                               ? 'Grouped by years of experience'
-                              : 'Grouped by AI familiarity'}
+                              : segmentView === 'domain'
+                                ? 'Grouped by domain'
+                                : segmentView === 'function'
+                                  ? 'Grouped by function'
+                                  : segmentView === 'region'
+                                    ? 'Grouped by region'
+                                    : 'Grouped by AI familiarity'}
                           </MonoLabel>
                           <Box
                             sx={{

@@ -27,6 +27,10 @@ export async function initDatabase(): Promise<void> {
       title TEXT NOT NULL,
       years_experience INTEGER,
       ai_tool_experience TEXT,
+      domain TEXT,
+      function_area TEXT,
+      region TEXT,
+      site TEXT,
       created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS assessments (
@@ -41,7 +45,10 @@ export async function initDatabase(): Promise<void> {
       ado_source TEXT,
       teams_meeting_id TEXT,
       teams_meeting_title TEXT,
-      teams_source TEXT
+      teams_source TEXT,
+      md_file_name TEXT,
+      md_title TEXT,
+      audience_json TEXT
     );
     CREATE TABLE IF NOT EXISTS questions (
       id TEXT PRIMARY KEY,
@@ -49,6 +56,7 @@ export async function initDatabase(): Promise<void> {
       type TEXT NOT NULL CHECK (type IN ('mcq', 'statement')),
       text TEXT NOT NULL,
       options_json TEXT NOT NULL DEFAULT '[]',
+      audience_json TEXT,
       sort_order INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS submissions (
@@ -57,6 +65,10 @@ export async function initDatabase(): Promise<void> {
       sme_id TEXT NOT NULL REFERENCES users(id),
       years_experience INTEGER NOT NULL,
       ai_tool_experience TEXT NOT NULL,
+      domain TEXT,
+      function_area TEXT,
+      region TEXT,
+      site TEXT,
       submitted_at TEXT NOT NULL,
       UNIQUE (assessment_id, sme_id)
     );
@@ -93,6 +105,18 @@ export async function initDatabase(): Promise<void> {
       updated_at TEXT NOT NULL,
       ended_at TEXT
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS domain TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS function_area TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS region TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS site TEXT;
+    ALTER TABLE assessments ADD COLUMN IF NOT EXISTS md_file_name TEXT;
+    ALTER TABLE assessments ADD COLUMN IF NOT EXISTS md_title TEXT;
+    ALTER TABLE assessments ADD COLUMN IF NOT EXISTS audience_json TEXT;
+    ALTER TABLE questions ADD COLUMN IF NOT EXISTS audience_json TEXT;
+    ALTER TABLE submissions ADD COLUMN IF NOT EXISTS domain TEXT;
+    ALTER TABLE submissions ADD COLUMN IF NOT EXISTS function_area TEXT;
+    ALTER TABLE submissions ADD COLUMN IF NOT EXISTS region TEXT;
+    ALTER TABLE submissions ADD COLUMN IF NOT EXISTS site TEXT;
     ALTER TABLE voice_sessions
       ADD COLUMN IF NOT EXISTS rationales_json TEXT NOT NULL DEFAULT '{}';
     ALTER TABLE voice_sessions

@@ -4,8 +4,8 @@ import type { Theme } from '@mui/material/styles'
 /**
  * ExpertSignal "field notebook" design tokens.
  * Warm paper surfaces, deep pine ink, clay and ochre annotation accents,
- * hairline rules and square-edged instruments. Fraunces sets the display
- * voice; Public Sans carries the reading text; JetBrains Mono annotates.
+ * hairline rules and square-edged instruments. Inter carries everything at
+ * a calm 14px base; JetBrains Mono only annotates.
  * The point is an editorial research tool, not a stock SaaS dashboard.
  */
 const lightColors = {
@@ -132,8 +132,8 @@ function toCssVariables(tokens: Record<string, string>): Record<string, string> 
 }
 
 export const fonts = {
-  sans: "'Public Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-  display: "'Fraunces', Georgia, 'Times New Roman', serif",
+  sans: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+  display: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
   mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
 }
 
@@ -209,40 +209,40 @@ export function createAppTheme(mode: ThemeMode): Theme {
       htmlFontSize: 16,
       h1: {
         fontFamily: fonts.display,
-        fontSize: '2.1rem',
-        fontWeight: 500,
-        lineHeight: 1.08,
+        fontSize: '1.75rem',
+        fontWeight: 600,
+        lineHeight: 1.15,
         letterSpacing: '-0.02em',
         color: colors.ink,
       },
       h2: {
         fontFamily: fonts.display,
-        fontSize: '1.65rem',
-        fontWeight: 500,
-        lineHeight: 1.15,
+        fontSize: '1.375rem',
+        fontWeight: 600,
+        lineHeight: 1.2,
         letterSpacing: '-0.015em',
         color: colors.ink,
       },
       h3: {
         fontFamily: fonts.display,
-        fontSize: '1.35rem',
-        fontWeight: 500,
-        lineHeight: 1.2,
+        fontSize: '1.1875rem',
+        fontWeight: 600,
+        lineHeight: 1.25,
         letterSpacing: '-0.01em',
         color: colors.ink,
       },
       h4: {
         fontFamily: fonts.display,
-        fontSize: '1.15rem',
-        fontWeight: 500,
-        lineHeight: 1.25,
+        fontSize: '1.0625rem',
+        fontWeight: 600,
+        lineHeight: 1.3,
         color: colors.ink,
       },
       h5: {
         fontFamily: fonts.display,
-        fontSize: '1.05rem',
-        fontWeight: 500,
-        lineHeight: 1.3,
+        fontSize: '0.9375rem',
+        fontWeight: 600,
+        lineHeight: 1.35,
         color: colors.ink,
       },
       h6: { fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.4, color: colors.ink },

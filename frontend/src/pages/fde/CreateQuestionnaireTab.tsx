@@ -16,6 +16,7 @@ import {
   Radio,
   RadioGroup,
   Select,
+  Switch,
   MenuItem,
   Stack,
   TextField,
@@ -24,8 +25,10 @@ import {
 import type { FormEvent } from 'react'
 import { MonoLabel, Panel, Stamp } from '../../components/ui'
 import { colors, fonts } from '../../theme'
-import type { AssessmentStatus, QuestionDraft } from '../../types'
-import type { AttachedMeeting, AttachedStory } from './types'
+import { emptyAudience, isEmptyAudience } from '../../lib/profileOptions'
+import type { AssessmentStatus, AudienceRule, PublicUser, QuestionDraft } from '../../types'
+import { AudiencePicker } from './AudiencePicker'
+import type { AttachedMarkdown, AttachedMeeting, AttachedStory } from './types'
 
 export interface CreateFormState {
   title: string
@@ -37,6 +40,10 @@ export interface CreateFormState {
   checklist: { label: string; detail: string; done: boolean }[]
   attachedStory: AttachedStory | null
   attachedMeeting: AttachedMeeting | null
+  attachedMarkdown: AttachedMarkdown | null
+  audience: AudienceRule
+  onAudienceChange: (audience: AudienceRule) => void
+  users?: PublicUser[]
   onTitleChange: (value: string) => void
   onDescriptionChange: (value: string) => void
   onStatusChange: (status: AssessmentStatus) => void
@@ -101,7 +108,7 @@ export function CreateQuestionnaireTab({
     onSubmit()
   }
 
-  const hasSource = Boolean(form.attachedStory || form.attachedMeeting)
+  const hasSource = Boolean(form.attachedStory || form.attachedMeeting || form.attachedMarkdown)
 
   return (
     <Box component="form" onSubmit={handleSubmit} noValidate>
@@ -144,6 +151,21 @@ export function CreateQuestionnaireTab({
                 helperText="Shown to SMEs on the first screen."
                 required
               />
+              <Divider />
+              <Box>
+                <MonoLabel sx={{ fontSize: 9.5 }}>Who receives this questionnaire</MonoLabel>
+                <Typography
+                  sx={{ mt: 0.4, mb: 1.5, fontSize: 12, lineHeight: 1.55, color: 'text.secondary' }}
+                >
+                  Leave everything empty to send it to every SME. Pick criteria to target only
+                  matching profiles — all criteria must match.
+                </Typography>
+                <AudiencePicker
+                  value={form.audience}
+                  onChange={form.onAudienceChange}
+                  users={form.users}
+                />
+              </Box>
             </Stack>
           </Panel>
 
@@ -248,6 +270,44 @@ export function CreateQuestionnaireTab({
                       SMEs rate this from 1 (strongly disagree) to 5 (strongly agree).
                     </Typography>
                   )}
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        size="small"
+                        checked={question.audience != null}
+                        onChange={(event) =>
+                          form.onQuestionChange(index, {
+                            audience: event.target.checked ? emptyAudience() : null,
+                          })
+                        }
+                        slotProps={{
+                          input: {
+                            'aria-label': 'Limit question ' + (index + 1) + ' to an audience',
+                          },
+                        }}
+                      />
+                    }
+                    label={
+                      <Typography sx={{ fontSize: 12.5, fontWeight: 500 }}>
+                        Only show to a selected audience
+                      </Typography>
+                    }
+                    sx={{ ml: 0 }}
+                  />
+                  {question.audience != null ? (
+                    <AudiencePicker
+                      compact
+                      value={question.audience}
+                      onChange={(audience) => form.onQuestionChange(index, { audience })}
+                      users={form.users}
+                    />
+                  ) : null}
+                  {question.audience != null && isEmptyAudience(question.audience) ? (
+                    <Typography sx={{ fontSize: 11, color: 'text.secondary' }}>
+                      No criteria picked yet — this still goes to everyone in the questionnaire
+                      audience.
+                    </Typography>
+                  ) : null}
                 </Stack>
               </Box>
             ))}
@@ -367,6 +427,12 @@ export function CreateQuestionnaireTab({
               ) : null}
               {form.attachedMeeting ? (
                 <Stamp label="Teams meeting attached" color="success.main" />
+              ) : null}
+              {form.attachedMarkdown ? (
+                <Stamp
+                  label={'Markdown · ' + form.attachedMarkdown.fileName + ' attached'}
+                  color="success.main"
+                />
               ) : null}
               {!hasSource ? (
                 <>

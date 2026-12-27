@@ -11,6 +11,24 @@ export interface PublicUser {
   title: string
   yearsExperience: number | null
   aiToolExperience: AiToolExperience | null
+  domain: string | null
+  functionArea: string | null
+  region: string | null
+  site: string | null
+}
+
+/**
+ * Attribute-based audience rule (RBAC-style targeting). Every non-empty
+ * dimension must match the SME's profile (AND across dimensions, OR within
+ * a dimension's values). Empty/absent rule = everyone.
+ */
+export interface AudienceRule {
+  domains?: string[]
+  functionAreas?: string[]
+  regions?: string[]
+  sites?: string[]
+  minYears?: number | null
+  aiLevels?: AiToolExperience[]
 }
 
 export interface StoredUser extends PublicUser {
@@ -22,6 +40,7 @@ export interface Question {
   type: QuestionType
   text: string
   options: string[]
+  audience: AudienceRule | null
 }
 
 export interface Assessment {
@@ -36,6 +55,9 @@ export interface Assessment {
   teamsMeetingId: string | null
   teamsMeetingTitle: string | null
   teamsSource: string | null
+  mdFileName: string | null
+  mdTitle: string | null
+  audience: AudienceRule | null
   questions: Question[]
   createdAt: string
 }
@@ -54,6 +76,11 @@ export interface Submission {
   smeId: string
   yearsExperience: number
   aiToolExperience: AiToolExperience
+  // Profile snapshot at submission time, used for grouped reporting.
+  domain: string | null
+  functionArea: string | null
+  region: string | null
+  site: string | null
   answers: Record<string, AnswerValue>
   // Optional free-text "why" per question id, from the typed form.
   rationales: Record<string, string>

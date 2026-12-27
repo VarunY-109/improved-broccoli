@@ -3,9 +3,19 @@ import { z } from 'zod'
 import { requireAuth, requireRole } from '../auth'
 import { HttpError } from '../errors'
 import {
+  PROFILE_DOMAINS,
+  PROFILE_FUNCTIONS,
+  PROFILE_REGIONS,
+  PROFILE_SITES,
+  AI_TOOL_LEVELS,
+  fdesShareTeam,
+  matchesAudience,
+} from '../profile'
+import {
   clearAssessmentProgress,
   createAssessment,
   createSubmission,
+  findUserById,
   getAssessmentById,
   getAssessmentDraft,
   hasSubmission,
@@ -14,14 +24,29 @@ import {
   listVoiceEvidenceQuotes,
   listVoicePerspectives,
   saveAssessmentDraft,
+  toPublicUser,
+  visibleQuestionsForSme,
 } from '../store'
-import type { Assessment, Question, Submission } from '../types'
+import type { Assessment, PublicUser, Question, Submission } from '../types'
+
+const audienceSchema = z
+  .object({
+    domains: z.array(z.enum(PROFILE_DOMAINS)).max(10).optional(),
+    functionAreas: z.array(z.enum(PROFILE_FUNCTIONS)).max(11).optional(),
+    regions: z.array(z.enum(PROFILE_REGIONS)).max(3).optional(),
+    sites: z.array(z.enum(PROFILE_SITES)).max(6).optional(),
+    minYears: z.number().int().min(0).max(60).nullable().optional(),
+    aiLevels: z.array(z.enum(AI_TOOL_LEVELS)).max(4).optional(),
+  })
+  .nullable()
+  .optional()
 
 const questionSchema = z
   .object({
     type: z.enum(['mcq', 'statement']),
     text: z.string().trim().min(5),
     options: z.array(z.string().trim().min(1)).optional(),
+    audience: audienceSchema,
   })
   .superRefine((question, ctx) => {
     if (question.type === 'mcq' && (!question.options || question.options.length < 2)) {
@@ -44,6 +69,9 @@ const createAssessmentSchema = z.object({
   teamsMeetingId: z.string().trim().max(400).optional(),
   teamsMeetingTitle: z.string().trim().max(300).optional(),
   teamsSource: z.enum(['demo', 'graph']).optional(),
+  mdFileName: z.string().trim().max(200).optional(),
+  mdTitle: z.string().trim().max(300).optional(),
+  audience: audienceSchema,
 })
 
 const submitSchema = z.object({
@@ -66,13 +94,43 @@ assessmentsRouter.get('/', async (req, res, next) => {
   }
 })
 
+async function creatorOf(assessment: Assessment): Promise<PublicUser | null> {
+  const stored = await findUserById(assessment.createdBy)
+  return stored ? toPublicUser(stored) : null
+}
+
+/** Team sharing: creator, or an FDE in the same domain + function. */
+async function fdeCanAccess(assessment: Assessment, user: PublicUser): Promise<boolean> {
+  if (assessment.createdBy === user.id) return true
+  const creator = await creatorOf(assessment)
+  return creator ? fdesShareTeam(user, creator) : false
+}
+
+/**
+ * Assessment as the requesting user may see it, or null when they may not
+ * see it at all. SMEs lose non-matching questions entirely.
+ */
+async function visibleAssessment(
+  assessment: Assessment,
+  user: PublicUser,
+): Promise<Assessment | null> {
+  if (user.role === 'sme') {
+    if (assessment.status !== 'published' || !matchesAudience(user, assessment.audience)) {
+      return null
+    }
+    return { ...assessment, questions: visibleQuestionsForSme(assessment, user) }
+  }
+  return (await fdeCanAccess(assessment, user)) ? assessment : null
+}
+
 assessmentsRouter.get('/:id', async (req, res, next) => {
   try {
     const assessment = await getAssessmentById(req.params.id)
-    if (!assessment || (req.user!.role === 'sme' && assessment.status !== 'published')) {
+    const visible = assessment ? await visibleAssessment(assessment, req.user!) : null
+    if (!visible) {
       throw new HttpError(404, 'Assessment not found')
     }
-    res.json({ assessment })
+    res.json({ assessment: visible })
   } catch (error) {
     next(error)
   }
@@ -112,8 +170,9 @@ function validateAnswers(assessment: Assessment, answers: Record<string, string 
 assessmentsRouter.post('/:id/submit', requireRole('sme'), async (req, res, next) => {
   try {
     const input = submitSchema.parse(req.body)
-    const assessment = await getAssessmentById(req.params.id)
-    if (!assessment || assessment.status !== 'published') {
+    const raw = await getAssessmentById(req.params.id)
+    const assessment = raw ? await visibleAssessment(raw, req.user!) : null
+    if (!assessment) {
       throw new HttpError(404, 'Published assessment not found')
     }
     if (await hasSubmission(assessment.id, req.user!.id)) {
@@ -134,6 +193,10 @@ assessmentsRouter.post('/:id/submit', requireRole('sme'), async (req, res, next)
       smeId: req.user!.id,
       yearsExperience: input.yearsExperience,
       aiToolExperience: input.aiToolExperience,
+      domain: req.user!.domain,
+      functionArea: req.user!.functionArea,
+      region: req.user!.region,
+      site: req.user!.site,
       answers: input.answers,
       rationales,
     })
@@ -162,6 +225,9 @@ interface QuestionSummary {
   segments: {
     byExperience: SegmentSummary[]
     byAiExperience: SegmentSummary[]
+    byDomain: SegmentSummary[]
+    byFunction: SegmentSummary[]
+    byRegion: SegmentSummary[]
   }
 }
 
@@ -204,6 +270,30 @@ function summarizeQuestionBase(
   }
 }
 
+function distinctSegments(
+  question: Question,
+  submissions: Submission[],
+  pick: (submission: Submission) => string | null,
+  preferredOrder: readonly string[],
+): SegmentSummary[] {
+  const present = new Set(submissions.map(pick).filter((value): value is string => Boolean(value)))
+  const labels = [
+    ...preferredOrder.filter((label) => present.has(label)),
+    ...[...present].filter((label) => !preferredOrder.includes(label as never)),
+  ]
+  return labels.map((label) => {
+    const subset = submissions.filter((submission) => pick(submission) === label)
+    const result = summarizeQuestionBase(question, subset)
+    return {
+      label,
+      total: result.total,
+      distribution: result.distribution,
+      average: result.average,
+      agreePercent: result.agreePercent,
+    }
+  })
+}
+
 function summarizeWithSegments(question: Question, submissions: Submission[]): QuestionSummary {
   const base = summarizeQuestionBase(question, submissions)
   const segment = (label: string, subset: Submission[]): SegmentSummary => {
@@ -222,6 +312,9 @@ function summarizeWithSegments(question: Question, submissions: Submission[]): Q
       .map((submission) => submission.rationales[question.id]?.trim())
       .filter((text): text is string => Boolean(text)),
     segments: {
+      byDomain: distinctSegments(question, submissions, (s) => s.domain, PROFILE_DOMAINS),
+      byFunction: distinctSegments(question, submissions, (s) => s.functionArea, PROFILE_FUNCTIONS),
+      byRegion: distinctSegments(question, submissions, (s) => s.region, PROFILE_REGIONS),
       byExperience: [
         segment(
           '0-4 years',
@@ -268,8 +361,9 @@ assessmentsRouter.get('/:id/draft', requireRole('sme'), async (req, res, next) =
     if (!parsedDay.success) {
       throw new HttpError(400, 'dayKey query (YYYY-MM-DD) is required')
     }
-    const assessment = await getAssessmentById(req.params.id)
-    if (!assessment || assessment.status !== 'published') {
+    const raw = await getAssessmentById(req.params.id)
+    const assessment = raw ? await visibleAssessment(raw, req.user!) : null
+    if (!assessment) {
       throw new HttpError(404, 'Published assessment not found')
     }
     const draft = await getAssessmentDraft(assessment.id, req.user!.id)
@@ -313,8 +407,9 @@ assessmentsRouter.get('/:id/draft', requireRole('sme'), async (req, res, next) =
 assessmentsRouter.put('/:id/draft', requireRole('sme'), async (req, res, next) => {
   try {
     const input = draftBodySchema.parse(req.body)
-    const assessment = await getAssessmentById(req.params.id)
-    if (!assessment || assessment.status !== 'published') {
+    const raw = await getAssessmentById(req.params.id)
+    const assessment = raw ? await visibleAssessment(raw, req.user!) : null
+    if (!assessment) {
       throw new HttpError(404, 'Published assessment not found')
     }
     if (await hasSubmission(assessment.id, req.user!.id)) {
@@ -359,7 +454,9 @@ assessmentsRouter.delete('/:id/draft', requireRole('sme'), async (req, res, next
 assessmentsRouter.get('/:id/summary', requireRole('fde'), async (req, res, next) => {
   try {
     const assessment = await getAssessmentById(req.params.id)
-    if (!assessment) throw new HttpError(404, 'Assessment not found')
+    if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
+      throw new HttpError(404, 'Assessment not found')
+    }
     const submissions = await listSubmissions(assessment.id)
     const perspectives = await listVoicePerspectives(assessment.id)
     const perspectivesByQuestion = new Map<string, typeof perspectives>()

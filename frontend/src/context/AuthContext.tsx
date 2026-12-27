@@ -8,6 +8,7 @@ interface AuthContextValue {
   isLoading: boolean
   login: (email: string, password: string) => Promise<PublicUser>
   logout: () => void
+  updateUser: (user: PublicUser, token?: string) => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -34,13 +35,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data.user
   }, [])
 
+  const updateUser = useCallback((nextUser: PublicUser, token?: string) => {
+    if (token) storeToken(token)
+    setUser(nextUser)
+  }, [])
+
   const logout = useCallback(() => {
     clearStoredToken()
     setUser(null)
   }, [])
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, logout }}>
+    <AuthContext.Provider value={{ user, isLoading, login, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   )

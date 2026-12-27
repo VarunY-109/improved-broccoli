@@ -11,3 +11,8 @@ export interface AttachedMeeting {
   title: string
   source: 'demo' | 'graph'
 }
+
+export interface AttachedMarkdown {
+  fileName: string
+  title: string
+}

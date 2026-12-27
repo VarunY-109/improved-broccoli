@@ -1,32 +1,42 @@
 import AddIcon from '@mui/icons-material/Add'
-import { Box, Button, Tab, Tabs } from '@mui/material'
+import { Alert, Box, Button, Link, Tab, Tabs } from '@mui/material'
 import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { AppHeader } from '../components/AppHeader'
-import { PageFooter, PageHeader } from '../components/ui'
+import { PageHeader } from '../components/ui'
+import { useAuth } from '../context/AuthContext'
 import {
   createAssessment,
   fetchAssessments,
   fetchSummary,
+  fetchUsers,
   generateQuestionnaireDraft,
   pingAi,
 } from '../lib/api'
+import { emptyAudience, normalizeAudience, profileComplete } from '../lib/profileOptions'
 import { colors, fonts } from '../theme'
 import type {
   Assessment,
   AssessmentStatus,
   AssessmentSummary,
+  AudienceRule,
   GeneratedQuestionnaireDraft,
+  PublicUser,
   QuestionDraft,
 } from '../types'
 import { CreateQuestionnaireTab } from './fde/CreateQuestionnaireTab'
 import { ImportContextTab } from './fde/ImportContextTab'
 import { QuestionnairesTab } from './fde/QuestionnairesTab'
-import type { AttachedMeeting, AttachedStory, FdeTab } from './fde/types'
+import type { AttachedMarkdown, AttachedMeeting, AttachedStory, FdeTab } from './fde/types'
 
 const emptyQuestion: QuestionDraft = { type: 'statement', text: '', optionsText: '' }
 
 export function FdeDashboard() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<FdeTab>('questionnaires')
+  const [users, setUsers] = useState<PublicUser[]>([])
+  const [audience, setAudience] = useState<AudienceRule>(() => emptyAudience())
   const [assessments, setAssessments] = useState<Assessment[]>([])
   const [summary, setSummary] = useState<AssessmentSummary | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -45,6 +55,7 @@ export function FdeDashboard() {
   const [generateSuccess, setGenerateSuccess] = useState('')
   const [attachedMeeting, setAttachedMeeting] = useState<AttachedMeeting | null>(null)
   const [attachedStory, setAttachedStory] = useState<AttachedStory | null>(null)
+  const [attachedMarkdown, setAttachedMarkdown] = useState<AttachedMarkdown | null>(null)
 
   const loadAssessments = useCallback(async () => {
     setIsLoading(true)
@@ -61,6 +72,12 @@ export function FdeDashboard() {
   useEffect(() => {
     void loadAssessments()
   }, [loadAssessments])
+
+  useEffect(() => {
+    void fetchUsers()
+      .then(setUsers)
+      .catch(() => undefined)
+  }, [])
 
   function selectTab(tab: FdeTab) {
     setActiveTab(tab)
@@ -148,9 +165,17 @@ export function FdeDashboard() {
               teamsSource: attachedMeeting.source,
             }
           : {}),
+        ...(attachedMarkdown
+          ? {
+              mdFileName: attachedMarkdown.fileName,
+              mdTitle: attachedMarkdown.title,
+            }
+          : {}),
+        audience: normalizeAudience(audience),
         questions: questions.map((question) => ({
           type: question.type,
           text: question.text.trim(),
+          ...(question.audience != null ? { audience: normalizeAudience(question.audience) } : {}),
           ...(question.type === 'mcq'
             ? {
                 options: question.optionsText
@@ -169,6 +194,8 @@ export function FdeDashboard() {
       setProcessContext('')
       setAttachedStory(null)
       setAttachedMeeting(null)
+      setAttachedMarkdown(null)
+      setAudience(emptyAudience())
       setGenerateError('')
       setGenerateSuccess('')
       await openSummary(created.id)
@@ -230,6 +257,7 @@ export function FdeDashboard() {
     applyDraft(result.draft)
     setAttachedStory(result.story)
     setAttachedMeeting(null)
+    setAttachedMarkdown(null)
     setGenerateError('')
     setGenerateSuccess(
       'Draft from story #' +
@@ -254,6 +282,7 @@ export function FdeDashboard() {
     applyDraft(result.draft)
     setAttachedMeeting(result.meeting)
     setAttachedStory(null)
+    setAttachedMarkdown(null)
     setGenerateError('')
     setGenerateSuccess(
       'Draft from Teams meeting "' +
@@ -269,29 +298,62 @@ export function FdeDashboard() {
     selectTab('create')
   }
 
+  function handleMarkdownDraft(result: {
+    draft: GeneratedQuestionnaireDraft
+    markdown: AttachedMarkdown
+    model: string
+    chars: number
+    truncated: boolean
+  }) {
+    applyDraft(result.draft)
+    setAttachedMarkdown(result.markdown)
+    setAttachedStory(null)
+    setAttachedMeeting(null)
+    setGenerateError('')
+    setGenerateSuccess(
+      'Draft from Markdown file "' +
+        result.markdown.fileName +
+        '" loaded (' +
+        result.model +
+        ', ' +
+        result.chars.toLocaleString() +
+        ' characters' +
+        (result.truncated ? ', truncated for generation' : '') +
+        '). Review it, then publish.',
+    )
+    selectTab('create')
+  }
+
   return (
-    <Box>
+    <Box
+      sx={{
+        height: '100dvh',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        bgcolor: 'background.default',
+      }}
+    >
       <AppHeader />
       <Box
-        component="main"
         sx={{
-          maxWidth: 1240,
-          mx: 'auto',
-          px: { xs: 2, md: 4 },
-          py: { xs: 3, md: 4 },
+          flexShrink: 0,
+          width: '100%',
+          px: { xs: 2, md: 3 },
+          pt: 1.5,
         }}
       >
         <PageHeader
           eyebrow="FDE workspace"
           title="Questionnaire studio"
-          description="Draft questions from field context, ADO stories or Teams meetings, then read where experts agree and where experience splits the answer."
+          description="Draft from field context, ADO, Teams or Markdown — then read where matching SMEs agree and split."
           actions={
             activeTab !== 'create' ? (
               <Button
                 variant="contained"
                 startIcon={<AddIcon />}
                 onClick={() => selectTab('create')}
-                sx={{ minHeight: 38 }}
+                sx={{ minHeight: 34 }}
               >
                 New questionnaire
               </Button>
@@ -299,7 +361,25 @@ export function FdeDashboard() {
           }
         />
 
-        <Box sx={{ mb: 3, borderBottom: '1px solid ' + colors.borderSoft }}>
+        {user && !profileComplete(user) ? (
+          <Alert
+            severity="warning"
+            sx={{ mt: 1.5 }}
+            action={
+              <Button size="small" onClick={() => navigate('/profile')}>
+                Complete profile
+              </Button>
+            }
+          >
+            Your FDE profile is incomplete — domain and function decide which teammates’
+            questionnaires you can see and co-own.{' '}
+            <Link component="button" onClick={() => navigate('/profile')}>
+              Set them now
+            </Link>
+          </Alert>
+        ) : null}
+
+        <Box sx={{ borderBottom: '1px solid ' + colors.borderSoft }}>
           <Tabs
             value={activeTab}
             onChange={(_event, value: FdeTab) => selectTab(value)}
@@ -333,8 +413,21 @@ export function FdeDashboard() {
             <Tab value="import" label="03 · Import context" />
           </Tabs>
         </Box>
+      </Box>
 
-        <Box sx={{ mt: 3.5, display: activeTab === 'questionnaires' ? 'block' : 'none' }}>
+      <Box
+        component="main"
+        sx={{
+          flexGrow: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          width: '100%',
+          px: { xs: 2, md: 3 },
+          pb: 4,
+          pt: 2.5,
+        }}
+      >
+        <Box sx={{ display: activeTab === 'questionnaires' ? 'block' : 'none' }}>
           <QuestionnairesTab
             assessments={assessments}
             summary={summary}
@@ -345,7 +438,7 @@ export function FdeDashboard() {
           />
         </Box>
 
-        <Box sx={{ mt: 3, display: activeTab === 'create' ? 'block' : 'none' }}>
+        <Box sx={{ display: activeTab === 'create' ? 'block' : 'none' }}>
           <CreateQuestionnaireTab
             error={error}
             form={{
@@ -358,6 +451,10 @@ export function FdeDashboard() {
               checklist: launchChecklist,
               attachedStory,
               attachedMeeting,
+              attachedMarkdown,
+              audience,
+              onAudienceChange: setAudience,
+              users,
               onTitleChange: setTitle,
               onDescriptionChange: setDescription,
               onStatusChange: setStatus,
@@ -389,17 +486,17 @@ export function FdeDashboard() {
           />
         </Box>
 
-        <Box sx={{ mt: 3, display: activeTab === 'import' ? 'block' : 'none' }}>
+        <Box sx={{ display: activeTab === 'import' ? 'block' : 'none' }}>
           <ImportContextTab
             attachedStory={attachedStory}
             attachedMeeting={attachedMeeting}
+            attachedMarkdown={attachedMarkdown}
             onStoryDraft={handleStoryDraft}
             onMeetingDraft={handleMeetingDraft}
+            onMarkdownDraft={handleMarkdownDraft}
           />
         </Box>
       </Box>
-
-      <PageFooter note="FDE workspace. Private interviews become a grouped view by experience — never a seniority ranking." />
     </Box>
   )
 }

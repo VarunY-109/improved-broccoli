@@ -1,4 +1,5 @@
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
+import Person2OutlinedIcon from '@mui/icons-material/Person2Outlined'
 import LogoutIcon from '@mui/icons-material/Logout'
 import {
   AppBar,
@@ -246,13 +247,17 @@ export function AppHeader() {
               <Typography sx={{ fontWeight: 600, lineHeight: 1.25 }}>{user.name}</Typography>
               <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>{user.title}</Typography>
               <MonoLabel sx={{ fontSize: 9, mt: 0.5 }}>
+                {user.domain ?? 'Domain unset'}
+                {user.functionArea ? ' · ' + user.functionArea : ''}
+                {' · '}
                 {user.yearsExperience !== null ? user.yearsExperience + ' yrs' : 'Years unset'}
                 {user.aiToolExperience ? ' · AI / ' + user.aiToolExperience : ''}
               </MonoLabel>
             </Box>
           </Stack>
           <Typography sx={{ mt: 1.75, fontSize: 12, lineHeight: 1.65, color: 'text.secondary' }}>
-            Years in the field and AI familiarity only group answers. They never rank expertise.
+            Domain, function, region, site, years and AI familiarity group answers and gate
+            questionnaire targeting. They never rank expertise.
           </Typography>
         </Box>
 
@@ -276,6 +281,35 @@ export function AppHeader() {
 
         <Divider />
 
+        <MenuItem
+          onClick={() => {
+            closeProfileMenu()
+            navigate('/profile')
+          }}
+          sx={{ py: 1.25 }}
+        >
+          <Person2OutlinedIcon fontSize="small" sx={{ mr: 1.25, color: 'text.secondary' }} />
+          My profile
+          {!user.domain ? (
+            <Box
+              component="span"
+              sx={{
+                ml: 1.25,
+                px: 0.75,
+                py: 0.15,
+                borderRadius: '2px',
+                bgcolor: colors.warningSoft,
+                color: colors.warning,
+                fontFamily: fonts.mono,
+                fontSize: 9,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+              }}
+            >
+              Incomplete
+            </Box>
+          ) : null}
+        </MenuItem>
         <MenuItem
           onClick={() => {
             closeProfileMenu()

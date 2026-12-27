@@ -9,13 +9,14 @@ export function ProtectedRoute({
   allowedRole,
   children,
 }: {
-  allowedRole: Role
+  allowedRole?: Role
   children: ReactNode
 }) {
   const { user, isLoading } = useAuth()
 
   if (isLoading) return <LoadingSheet label="Checking the private channel…" />
   if (!user) return <Navigate to="/login" replace />
-  if (user.role !== allowedRole) return <Navigate to={dashboardPathForRole(user.role)} replace />
+  if (allowedRole && user.role !== allowedRole)
+    return <Navigate to={dashboardPathForRole(user.role)} replace />
   return <>{children}</>
 }

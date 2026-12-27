@@ -2,10 +2,12 @@ import bcrypt from 'bcryptjs'
 import crypto from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { pool, withTransaction } from './db'
+import { fdesShareTeam, matchesAudience } from './profile'
 import type {
   AiToolExperience,
   AnswerValue,
   Assessment,
+  AudienceRule,
   AssessmentDraft,
   AssessmentStatus,
   AssessmentSummaryItem,
@@ -32,6 +34,10 @@ interface UserRow {
   title: string
   years_experience: number | null
   ai_tool_experience: AiToolExperience | null
+  domain: string | null
+  function_area: string | null
+  region: string | null
+  site: string | null
 }
 
 interface AssessmentRow {
@@ -46,6 +52,9 @@ interface AssessmentRow {
   teams_meeting_id: string | null
   teams_meeting_title: string | null
   teams_source: string | null
+  md_file_name: string | null
+  md_title: string | null
+  audience_json: string | null
   created_at: string
 }
 
@@ -55,6 +64,7 @@ interface QuestionRow {
   type: QuestionType
   text: string
   options_json: string
+  audience_json: string | null
   sort_order: number
 }
 
@@ -62,6 +72,7 @@ export interface CreateQuestionInput {
   type: QuestionType
   text: string
   options?: string[]
+  audience?: AudienceRule | null
 }
 
 export interface CreateAssessmentInput {
@@ -75,6 +86,49 @@ export interface CreateAssessmentInput {
   teamsMeetingId?: string
   teamsMeetingTitle?: string
   teamsSource?: 'demo' | 'graph'
+  mdFileName?: string
+  mdTitle?: string
+  audience?: AudienceRule | null
+}
+
+function parseAudience(value: string | null | undefined): AudienceRule | null {
+  if (!value) return null
+  try {
+    const parsed = JSON.parse(value) as AudienceRule
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function audienceJson(rule: AudienceRule | null | undefined): string | null {
+  if (!rule) return null
+  const hasAny =
+    (rule.domains?.length ?? 0) > 0 ||
+    (rule.functionAreas?.length ?? 0) > 0 ||
+    (rule.regions?.length ?? 0) > 0 ||
+    (rule.sites?.length ?? 0) > 0 ||
+    (rule.aiLevels?.length ?? 0) > 0 ||
+    (rule.minYears !== null && rule.minYears !== undefined)
+  return hasAny ? JSON.stringify(rule) : null
+}
+
+/** Questions an SME may see: per-question audience must also match (AND). */
+export function visibleQuestionsForSme(assessment: Assessment, sme: PublicUser): Question[] {
+  if (!matchesAudience(sme, assessment.audience)) return []
+  return assessment.questions.filter((question) => matchesAudience(sme, question.audience))
+}
+
+export function assessmentVisibleToUser(
+  assessment: Assessment,
+  user: PublicUser,
+  creator?: PublicUser | null,
+): boolean {
+  if (user.role === 'sme') {
+    return assessment.status === 'published' && matchesAudience(user, assessment.audience)
+  }
+  if (assessment.createdBy === user.id) return true
+  return creator ? fdesShareTeam(user, creator) : false
 }
 
 function toStoredUser(row: UserRow): StoredUser {
@@ -86,6 +140,10 @@ function toStoredUser(row: UserRow): StoredUser {
     title: row.title,
     yearsExperience: row.years_experience,
     aiToolExperience: row.ai_tool_experience,
+    domain: row.domain ?? null,
+    functionArea: row.function_area ?? null,
+    region: row.region ?? null,
+    site: row.site ?? null,
     passwordHash: row.password_hash,
   }
 }
@@ -99,7 +157,52 @@ export function toPublicUser(user: StoredUser): PublicUser {
     title: user.title,
     yearsExperience: user.yearsExperience,
     aiToolExperience: user.aiToolExperience,
+    domain: user.domain ?? null,
+    functionArea: user.functionArea ?? null,
+    region: user.region ?? null,
+    site: user.site ?? null,
   }
+}
+
+export interface ProfilePatch {
+  name: string
+  title: string
+  yearsExperience: number | null
+  aiToolExperience: AiToolExperience | null
+  domain: string | null
+  functionArea: string | null
+  region: string | null
+  site: string | null
+}
+
+export async function updateUserProfile(
+  id: string,
+  patch: ProfilePatch,
+): Promise<StoredUser | undefined> {
+  const { rows } = await pool.query<UserRow>(
+    `UPDATE users
+     SET name = $2, title = $3, years_experience = $4, ai_tool_experience = $5,
+         domain = $6, function_area = $7, region = $8, site = $9
+     WHERE id = $1
+     RETURNING *`,
+    [
+      id,
+      patch.name,
+      patch.title,
+      patch.yearsExperience,
+      patch.aiToolExperience,
+      patch.domain,
+      patch.functionArea,
+      patch.region,
+      patch.site,
+    ],
+  )
+  return rows[0] ? toStoredUser(rows[0]) : undefined
+}
+
+export async function listUsersForFde(): Promise<PublicUser[]> {
+  const { rows } = await pool.query<UserRow>('SELECT * FROM users ORDER BY role, name ASC')
+  return rows.map((row) => toPublicUser(toStoredUser(row)))
 }
 
 export async function findUserByEmail(email: string): Promise<StoredUser | undefined> {
@@ -128,6 +231,7 @@ function toQuestion(row: QuestionRow): Question {
     type: row.type,
     text: row.text,
     options: JSON.parse(row.options_json) as string[],
+    audience: parseAudience(row.audience_json),
   }
 }
 
@@ -144,21 +248,31 @@ function toAssessment(row: AssessmentRow, questions: Question[]): Assessment {
     teamsMeetingId: row.teams_meeting_id,
     teamsMeetingTitle: row.teams_meeting_title,
     teamsSource: row.teams_source,
+    mdFileName: row.md_file_name ?? null,
+    mdTitle: row.md_title ?? null,
+    audience: parseAudience(row.audience_json),
     questions,
     createdAt: row.created_at,
   }
 }
 
 export async function listAssessmentsForUser(user: PublicUser): Promise<AssessmentSummaryItem[]> {
+  // FDEs see their own questionnaires plus those shared within the same
+  // domain + function (team). SMEs only see published questionnaires whose
+  // whole-survey audience matches their profile (filtered below).
   const { rows } = await pool.query<AssessmentRow & { submission_count: number }>(
     `SELECT a.*, COALESCE(c.cnt, 0)::int AS submission_count
      FROM assessments a
      LEFT JOIN (
        SELECT assessment_id, COUNT(*) AS cnt FROM submissions GROUP BY assessment_id
      ) c ON c.assessment_id = a.id
-     WHERE ($1 = 'fde' OR a.status = 'published')
+     LEFT JOIN users creator ON creator.id = a.created_by
+     WHERE ($1 = 'sme' AND a.status = 'published')
+        OR ($1 = 'fde' AND (a.created_by = $2
+             OR (creator.domain IS NOT NULL AND creator.domain = $3
+                 AND creator.function_area IS NOT NULL AND creator.function_area = $4)))
      ORDER BY a.created_at DESC`,
-    [user.role],
+    [user.role, user.id, user.domain ?? null, user.functionArea ?? null],
   )
   if (rows.length === 0) return []
 
@@ -182,12 +296,20 @@ export async function listAssessmentsForUser(user: PublicUser): Promise<Assessme
     for (const row of mine) submittedIds.add(row.assessment_id)
   }
 
-  return rows.map((row) => ({
-    ...toAssessment(row, questionsByAssessment.get(row.id) ?? []),
-    questionCount: (questionsByAssessment.get(row.id) ?? []).length,
-    submissionCount: Number(row.submission_count),
-    submittedByMe: submittedIds.has(row.id),
-  }))
+  const items = rows.map((row) => {
+    const full = toAssessment(row, questionsByAssessment.get(row.id) ?? [])
+    const visibleQuestions =
+      user.role === 'sme' ? visibleQuestionsForSme(full, user) : full.questions
+    return {
+      ...full,
+      questions: visibleQuestions,
+      questionCount: visibleQuestions.length,
+      submissionCount: Number(row.submission_count),
+      submittedByMe: submittedIds.has(row.id),
+    }
+  })
+  // SMEs: drop questionnaires whose whole-survey audience does not match.
+  return user.role === 'sme' ? items.filter((item) => matchesAudience(user, item.audience)) : items
 }
 
 export async function getAssessmentById(id: string): Promise<Assessment | undefined> {
@@ -232,8 +354,9 @@ export async function createAssessment(
       `INSERT INTO assessments
          (id, title, description, status, created_by, created_at,
           ado_story_id, ado_story_title, ado_source,
-          teams_meeting_id, teams_meeting_title, teams_source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+          teams_meeting_id, teams_meeting_title, teams_source,
+          md_file_name, md_title, audience_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       [
         id,
         input.title,
@@ -247,17 +370,21 @@ export async function createAssessment(
         input.teamsMeetingId ?? null,
         input.teamsMeetingTitle ?? null,
         input.teamsSource ?? null,
+        input.mdFileName ?? null,
+        input.mdTitle ?? null,
+        audienceJson(input.audience),
       ],
     )
     for (const [index, question] of input.questions.entries()) {
       await client.query(
-        'INSERT INTO questions (id, assessment_id, type, text, options_json, sort_order) VALUES ($1, $2, $3, $4, $5, $6)',
+        'INSERT INTO questions (id, assessment_id, type, text, options_json, audience_json, sort_order) VALUES ($1, $2, $3, $4, $5, $6, $7)',
         [
           crypto.randomUUID(),
           id,
           question.type,
           question.text,
           JSON.stringify(question.type === 'mcq' ? (question.options ?? []) : []),
+          audienceJson(question.audience),
           index,
         ],
       )
@@ -281,6 +408,10 @@ export async function createSubmission(input: {
   smeId: string
   yearsExperience: number
   aiToolExperience: AiToolExperience
+  domain?: string | null
+  functionArea?: string | null
+  region?: string | null
+  site?: string | null
   answers: Record<string, AnswerValue>
   rationales?: Record<string, string>
 }): Promise<Submission> {
@@ -293,13 +424,17 @@ export async function createSubmission(input: {
   }
   await withTransaction(async (client) => {
     await client.query(
-      'INSERT INTO submissions (id, assessment_id, sme_id, years_experience, ai_tool_experience, submitted_at) VALUES ($1, $2, $3, $4, $5, $6)',
+      'INSERT INTO submissions (id, assessment_id, sme_id, years_experience, ai_tool_experience, domain, function_area, region, site, submitted_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
       [
         id,
         input.assessmentId,
         input.smeId,
         input.yearsExperience,
         input.aiToolExperience,
+        input.domain ?? null,
+        input.functionArea ?? null,
+        input.region ?? null,
+        input.site ?? null,
         submittedAt,
       ],
     )
@@ -316,7 +451,20 @@ export async function createSubmission(input: {
       )
     }
   })
-  return { id, ...input, rationales, submittedAt }
+  return {
+    id,
+    assessmentId: input.assessmentId,
+    smeId: input.smeId,
+    yearsExperience: input.yearsExperience,
+    aiToolExperience: input.aiToolExperience,
+    domain: input.domain ?? null,
+    functionArea: input.functionArea ?? null,
+    region: input.region ?? null,
+    site: input.site ?? null,
+    answers: input.answers,
+    rationales,
+    submittedAt,
+  }
 }
 
 interface SubmissionRow {
@@ -325,6 +473,10 @@ interface SubmissionRow {
   sme_id: string
   years_experience: number
   ai_tool_experience: AiToolExperience
+  domain: string | null
+  function_area: string | null
+  region: string | null
+  site: string | null
   submitted_at: string
 }
 
@@ -370,6 +522,10 @@ export async function listSubmissions(assessmentId: string): Promise<Submission[
     smeId: row.sme_id,
     yearsExperience: row.years_experience,
     aiToolExperience: row.ai_tool_experience,
+    domain: row.domain ?? null,
+    functionArea: row.function_area ?? null,
+    region: row.region ?? null,
+    site: row.site ?? null,
     answers: answersBySubmission.get(row.id) ?? {},
     rationales: rationalesBySubmission.get(row.id) ?? {},
     submittedAt: row.submitted_at,
@@ -403,6 +559,10 @@ interface SeedUser {
   title: string
   yearsExperience: number | null
   aiToolExperience: AiToolExperience | null
+  domain: string
+  functionArea: string
+  region: string
+  site: string
 }
 
 // Demo-only seed accounts for iteration 1. Replace with a real user-management flow later.
@@ -415,6 +575,10 @@ const seedUsers: SeedUser[] = [
     title: 'Forward Deployed Engineer',
     yearsExperience: null,
     aiToolExperience: 'regular',
+    domain: 'Manufacturing',
+    functionArea: 'Operations',
+    region: 'EMEA',
+    site: 'Head Office',
   },
   {
     name: 'Priya Nair',
@@ -424,6 +588,10 @@ const seedUsers: SeedUser[] = [
     title: 'SME — Operations',
     yearsExperience: 12,
     aiToolExperience: 'regular',
+    domain: 'Manufacturing',
+    functionArea: 'Operations',
+    region: 'APAC',
+    site: 'Plant / Site A',
   },
   {
     name: 'Rohan Verma',
@@ -433,6 +601,10 @@ const seedUsers: SeedUser[] = [
     title: 'SME — Field Service',
     yearsExperience: 4,
     aiToolExperience: 'basic',
+    domain: 'Manufacturing',
+    functionArea: 'Engineering',
+    region: 'EMEA',
+    site: 'Customer Site',
   },
 ]
 
@@ -484,6 +656,10 @@ interface PriorSmeSeed {
   title: string
   yearsExperience: number
   aiToolExperience: AiToolExperience
+  domain: string
+  functionArea: string
+  region: string
+  site: string
   answers: { value: AnswerValue; rationale?: string }[]
 }
 
@@ -497,6 +673,10 @@ const priorSmeSeeds: PriorSmeSeed[] = [
     title: 'SME — Operations',
     yearsExperience: 15,
     aiToolExperience: 'advanced',
+    domain: 'Manufacturing',
+    functionArea: 'Operations',
+    region: 'APAC',
+    site: 'Plant / Site A',
     answers: [
       {
         value: 'I mostly rely on my own experience',
@@ -533,6 +713,10 @@ const priorSmeSeeds: PriorSmeSeed[] = [
     title: 'SME — Field Service',
     yearsExperience: 3,
     aiToolExperience: 'basic',
+    domain: 'Manufacturing',
+    functionArea: 'Engineering',
+    region: 'EMEA',
+    site: 'Customer Site',
     answers: [
       {
         value: 'I follow the documented process exactly',
@@ -584,8 +768,9 @@ async function seedPriorDemoSubmissions(client: PoolClient, assessmentId: string
     if (!userId) {
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO users
-           (id, name, email, password_hash, role, title, years_experience, ai_tool_experience, created_at)
-         VALUES ($1, $2, $3, $4, 'sme', $5, $6, $7, $8)
+           (id, name, email, password_hash, role, title, years_experience, ai_tool_experience,
+            domain, function_area, region, site, created_at)
+         VALUES ($1, $2, $3, $4, 'sme', $5, $6, $7, $8, $9, $10, $11, $12)
          ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
          RETURNING id`,
         [
@@ -596,6 +781,10 @@ async function seedPriorDemoSubmissions(client: PoolClient, assessmentId: string
           prior.title,
           prior.yearsExperience,
           prior.aiToolExperience,
+          prior.domain,
+          prior.functionArea,
+          prior.region,
+          prior.site,
           new Date().toISOString(),
         ],
       )
@@ -611,13 +800,17 @@ async function seedPriorDemoSubmissions(client: PoolClient, assessmentId: string
 
     const submissionId = crypto.randomUUID()
     await client.query(
-      'INSERT INTO submissions (id, assessment_id, sme_id, years_experience, ai_tool_experience, submitted_at) VALUES ($1, $2, $3, $4, $5, $6)',
+      'INSERT INTO submissions (id, assessment_id, sme_id, years_experience, ai_tool_experience, domain, function_area, region, site, submitted_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
       [
         submissionId,
         assessmentId,
         userId,
         prior.yearsExperience,
         prior.aiToolExperience,
+        prior.domain,
+        prior.functionArea,
+        prior.region,
+        prior.site,
         new Date().toISOString(),
       ],
     )
@@ -659,7 +852,7 @@ export async function seedDatabase(): Promise<void> {
     if (Number(userCount.rows[0]?.c ?? 0) === 0) {
       for (const user of seedUsers) {
         await client.query(
-          'INSERT INTO users (id, name, email, password_hash, role, title, years_experience, ai_tool_experience, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING',
+          'INSERT INTO users (id, name, email, password_hash, role, title, years_experience, ai_tool_experience, domain, function_area, region, site, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT DO NOTHING',
           [
             crypto.randomUUID(),
             user.name,
@@ -669,6 +862,10 @@ export async function seedDatabase(): Promise<void> {
             user.title,
             user.yearsExperience,
             user.aiToolExperience,
+            user.domain,
+            user.functionArea,
+            user.region,
+            user.site,
             new Date().toISOString(),
           ],
         )
@@ -717,6 +914,15 @@ export async function seedDatabase(): Promise<void> {
       demoAssessmentId = existingDemo.rows[0]?.id ?? ''
     }
     if (demoAssessmentId) await seedPriorDemoSubmissions(client, demoAssessmentId)
+    // Backfill predefined profile fields on demo accounts created before
+    // profiles existed, so team sharing / audience matching work locally.
+    for (const user of [...seedUsers, ...priorSmeSeeds]) {
+      await client.query(
+        `UPDATE users SET domain = $2, function_area = $3, region = $4, site = $5
+         WHERE email = $1 AND domain IS NULL`,
+        [user.email, user.domain, user.functionArea, user.region, user.site],
+      )
+    }
     await client.query('COMMIT')
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined)

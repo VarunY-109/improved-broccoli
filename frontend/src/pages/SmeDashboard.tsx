@@ -24,7 +24,7 @@ import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AppHeader } from '../components/AppHeader'
 import { EASE_OUT, MOTION_FAST_MS, MOTION_STANDARD_MS } from '../components/Reveal'
-import { EmptyState, MonoLabel, PageFooter, PageHeader, Panel, Stamp } from '../components/ui'
+import { EmptyState, MonoLabel, PageHeader, Panel, Stamp } from '../components/ui'
 import { VoiceSignal } from '../components/VoiceSignal'
 import { useAuth } from '../context/AuthContext'
 import {
@@ -34,6 +34,7 @@ import {
   saveAssessmentDraft,
   submitAssessment,
 } from '../lib/api'
+import { profileComplete } from '../lib/profileOptions'
 import { colors, fonts, shadows } from '../theme'
 import type { AiToolExperience, Assessment } from '../types'
 
@@ -455,17 +456,17 @@ export function SmeDashboard() {
   }
 
   return (
-    <Box>
+    <Box
+      sx={{
+        height: '100dvh',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        bgcolor: 'background.default',
+      }}
+    >
       <AppHeader />
-      <Box
-        component="main"
-        sx={{
-          maxWidth: 1240,
-          mx: 'auto',
-          px: { xs: 2, md: 4 },
-          py: { xs: 3, md: 4 },
-        }}
-      >
+      <Box sx={{ flexShrink: 0, width: '100%', px: { xs: 2, md: 3 }, pt: 1.5 }}>
         <PageHeader
           eyebrow="SME workspace"
           title="My interviews"
@@ -484,7 +485,34 @@ export function SmeDashboard() {
             </Stack>
           }
         />
+        {user && !profileComplete(user) ? (
+          <Alert
+            severity="warning"
+            sx={{ mt: 1.5 }}
+            action={
+              <Button size="small" onClick={() => navigate('/profile')}>
+                Complete profile
+              </Button>
+            }
+          >
+            Complete your profile (domain, function, region, site) so FDEs can target questionnaires
+            to the right groups — and you only receive the parts meant for you.
+          </Alert>
+        ) : null}
+      </Box>
 
+      <Box
+        component="main"
+        sx={{
+          flexGrow: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          width: '100%',
+          px: { xs: 2, md: 3 },
+          pb: 4,
+          pt: 2.5,
+        }}
+      >
         {selected && !selected.submittedByMe ? (
           <Box
             component="section"
@@ -1226,8 +1254,6 @@ export function SmeDashboard() {
           </Box>
         </Box>
       </Box>
-
-      <PageFooter note="SME responses stay private. Views are compared as groups, never as a leaderboard." />
     </Box>
   )
 }
