@@ -46,12 +46,22 @@ export interface Question {
   audience: AudienceRule | null
 }
 
+export interface Project {
+  id: string
+  name: string
+  description: string
+  createdBy: string
+  createdAt: string
+}
+
 export interface Assessment {
   id: string
   title: string
   description: string
   status: AssessmentStatus
   createdBy: string
+  projectId: string | null
+  projectName: string | null
   adoStoryId: string | null
   adoStoryTitle: string | null
   adoSource: string | null
@@ -93,6 +103,7 @@ export interface CreateAssessmentInput {
   teamsSource?: 'demo' | 'graph'
   mdFileName?: string
   mdTitle?: string
+  projectId?: string
   audience?: AudienceRule | null
 }
 

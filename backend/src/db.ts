@@ -33,12 +33,21 @@ export async function initDatabase(): Promise<void> {
       site TEXT,
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS assessments (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
       description TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
       created_by TEXT NOT NULL REFERENCES users(id),
+      project_id TEXT REFERENCES projects(id),
+      project_name TEXT,
       created_at TEXT NOT NULL,
       ado_story_id TEXT,
       ado_story_title TEXT,
@@ -111,6 +120,8 @@ export async function initDatabase(): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS site TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS md_file_name TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS md_title TEXT;
+    ALTER TABLE assessments ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id);
+    ALTER TABLE assessments ADD COLUMN IF NOT EXISTS project_name TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS audience_json TEXT;
     ALTER TABLE questions ADD COLUMN IF NOT EXISTS audience_json TEXT;
     ALTER TABLE submissions ADD COLUMN IF NOT EXISTS domain TEXT;

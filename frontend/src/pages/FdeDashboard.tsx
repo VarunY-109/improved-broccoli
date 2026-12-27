@@ -7,7 +7,9 @@ import { PageHeader } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import {
   createAssessment,
+  createProject as createProjectRequest,
   fetchAssessments,
+  fetchProjects,
   fetchSummary,
   fetchUsers,
   generateQuestionnaireDraft,
@@ -21,6 +23,7 @@ import type {
   AssessmentSummary,
   AudienceRule,
   GeneratedQuestionnaireDraft,
+  Project,
   PublicUser,
   QuestionDraft,
 } from '../types'
@@ -56,6 +59,9 @@ export function FdeDashboard() {
   const [attachedMeeting, setAttachedMeeting] = useState<AttachedMeeting | null>(null)
   const [attachedStory, setAttachedStory] = useState<AttachedStory | null>(null)
   const [attachedMarkdown, setAttachedMarkdown] = useState<AttachedMarkdown | null>(null)
+  const [projects, setProjects] = useState<Project[]>([])
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
+  const activeProject = projects.find((project) => project.id === activeProjectId) ?? null
 
   const loadAssessments = useCallback(async () => {
     setIsLoading(true)
@@ -72,6 +78,12 @@ export function FdeDashboard() {
   useEffect(() => {
     void loadAssessments()
   }, [loadAssessments])
+
+  useEffect(() => {
+    void fetchProjects()
+      .then(setProjects)
+      .catch(() => undefined)
+  }, [])
 
   useEffect(() => {
     void fetchUsers()
@@ -171,6 +183,7 @@ export function FdeDashboard() {
               mdTitle: attachedMarkdown.title,
             }
           : {}),
+        ...(activeProject ? { projectId: activeProject.id } : {}),
         audience: normalizeAudience(audience),
         questions: questions.map((question) => ({
           type: question.type,
@@ -296,6 +309,23 @@ export function FdeDashboard() {
         '). Review it, then publish.',
     )
     selectTab('create')
+  }
+
+  async function handleCreateProject(input: {
+    name: string
+    description: string
+  }): Promise<Project> {
+    const created = await createProjectRequest(input)
+    setProjects((current) => [created, ...current])
+    return created
+  }
+
+  function handleSelectProject(project: Project | null) {
+    setActiveProjectId(project?.id ?? null)
+    // Attached context belongs to the previously selected project root.
+    setAttachedStory(null)
+    setAttachedMeeting(null)
+    setAttachedMarkdown(null)
   }
 
   function handleMarkdownDraft(result: {
@@ -452,6 +482,7 @@ export function FdeDashboard() {
               attachedStory,
               attachedMeeting,
               attachedMarkdown,
+              project: activeProject,
               audience,
               onAudienceChange: setAudience,
               users,
@@ -491,6 +522,10 @@ export function FdeDashboard() {
             attachedStory={attachedStory}
             attachedMeeting={attachedMeeting}
             attachedMarkdown={attachedMarkdown}
+            projects={projects}
+            activeProject={activeProject}
+            onSelectProject={handleSelectProject}
+            onCreateProject={handleCreateProject}
             onStoryDraft={handleStoryDraft}
             onMeetingDraft={handleMeetingDraft}
             onMarkdownDraft={handleMarkdownDraft}

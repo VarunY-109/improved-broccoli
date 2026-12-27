@@ -11,6 +11,7 @@ import type {
   VoiceSessionDetailResponse,
   VoiceSessionSummary,
   MeetingInsights,
+  Project,
   TeamsMeeting,
   StoryDesign,
   PublicUser,
@@ -80,6 +81,22 @@ export async function fetchUsers(): Promise<PublicUser[]> {
 export async function fetchMe(): Promise<PublicUser> {
   const data = await request<{ user: PublicUser }>('/api/auth/me')
   return data.user
+}
+
+export async function fetchProjects(): Promise<Project[]> {
+  const data = await request<{ projects: Project[] }>('/api/projects')
+  return data.projects
+}
+
+export async function createProject(input: {
+  name: string
+  description?: string
+}): Promise<Project> {
+  const data = await request<{ project: Project }>('/api/projects', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return data.project
 }
 
 export async function fetchAssessments(): Promise<Assessment[]> {

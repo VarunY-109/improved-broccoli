@@ -26,7 +26,13 @@ import type { FormEvent } from 'react'
 import { MonoLabel, Panel, Stamp } from '../../components/ui'
 import { colors, fonts } from '../../theme'
 import { emptyAudience, isEmptyAudience } from '../../lib/profileOptions'
-import type { AssessmentStatus, AudienceRule, PublicUser, QuestionDraft } from '../../types'
+import type {
+  AssessmentStatus,
+  AudienceRule,
+  Project,
+  PublicUser,
+  QuestionDraft,
+} from '../../types'
 import { AudiencePicker } from './AudiencePicker'
 import type { AttachedMarkdown, AttachedMeeting, AttachedStory } from './types'
 
@@ -41,6 +47,7 @@ export interface CreateFormState {
   attachedStory: AttachedStory | null
   attachedMeeting: AttachedMeeting | null
   attachedMarkdown: AttachedMarkdown | null
+  project: Project | null
   audience: AudienceRule
   onAudienceChange: (audience: AudienceRule) => void
   users?: PublicUser[]
@@ -108,7 +115,9 @@ export function CreateQuestionnaireTab({
     onSubmit()
   }
 
-  const hasSource = Boolean(form.attachedStory || form.attachedMeeting || form.attachedMarkdown)
+  const hasSource = Boolean(
+    form.project || form.attachedStory || form.attachedMeeting || form.attachedMarkdown,
+  )
 
   return (
     <Box component="form" onSubmit={handleSubmit} noValidate>
@@ -419,6 +428,9 @@ export function CreateQuestionnaireTab({
               spacing={1}
               sx={{ mt: 1, flexWrap: 'wrap', gap: 1, alignItems: 'center' }}
             >
+              {form.project ? (
+                <Stamp label={'Project · ' + form.project.name} color="primary.main" />
+              ) : null}
               {form.attachedStory ? (
                 <Stamp
                   label={'Story #' + form.attachedStory.id + ' attached'}

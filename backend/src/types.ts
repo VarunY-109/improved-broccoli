@@ -43,12 +43,23 @@ export interface Question {
   audience: AudienceRule | null
 }
 
+/** Root container in Import context: context sources and questionnaires bifurcate by project. */
+export interface Project {
+  id: string
+  name: string
+  description: string
+  createdBy: string
+  createdAt: string
+}
+
 export interface Assessment {
   id: string
   title: string
   description: string
   status: AssessmentStatus
   createdBy: string
+  projectId: string | null
+  projectName: string | null
   adoStoryId: string | null
   adoStoryTitle: string | null
   adoSource: string | null

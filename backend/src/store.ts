@@ -12,6 +12,7 @@ import type {
   AssessmentStatus,
   AssessmentSummaryItem,
   EpicRefreshSetting,
+  Project,
   PublicUser,
   Question,
   QuestionType,
@@ -40,12 +41,64 @@ interface UserRow {
   site: string | null
 }
 
+interface ProjectRow {
+  id: string
+  name: string
+  description: string
+  created_by: string
+  created_at: string
+}
+
+function toProject(row: ProjectRow): Project {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description ?? '',
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+  }
+}
+
+export async function createProject(
+  input: { name: string; description?: string },
+  createdBy: string,
+): Promise<Project> {
+  const id = crypto.randomUUID()
+  const createdAt = new Date().toISOString()
+  await pool.query(
+    'INSERT INTO projects (id, name, description, created_by, created_at) VALUES ($1, $2, $3, $4, $5)',
+    [id, input.name, input.description ?? '', createdBy, createdAt],
+  )
+  return { id, name: input.name, description: input.description ?? '', createdBy, createdAt }
+}
+
+export async function getProjectById(id: string): Promise<Project | undefined> {
+  const { rows } = await pool.query<ProjectRow>('SELECT * FROM projects WHERE id = $1', [id])
+  return rows[0] ? toProject(rows[0]) : undefined
+}
+
+/** Own projects plus those shared within the same FDE domain + function team. */
+export async function listProjectsForUser(user: PublicUser): Promise<Project[]> {
+  const { rows } = await pool.query<ProjectRow>(
+    `SELECT p.* FROM projects p
+     JOIN users creator ON creator.id = p.created_by
+     WHERE p.created_by = $1
+        OR (creator.domain IS NOT NULL AND creator.domain = $2
+            AND creator.function_area IS NOT NULL AND creator.function_area = $3)
+     ORDER BY p.created_at DESC`,
+    [user.id, user.domain ?? null, user.functionArea ?? null],
+  )
+  return rows.map(toProject)
+}
+
 interface AssessmentRow {
   id: string
   title: string
   description: string
   status: AssessmentStatus
   created_by: string
+  project_id: string | null
+  project_name: string | null
   ado_story_id: string | null
   ado_story_title: string | null
   ado_source: string | null
@@ -88,6 +141,8 @@ export interface CreateAssessmentInput {
   teamsSource?: 'demo' | 'graph'
   mdFileName?: string
   mdTitle?: string
+  projectId?: string
+  projectName?: string
   audience?: AudienceRule | null
 }
 
@@ -242,6 +297,8 @@ function toAssessment(row: AssessmentRow, questions: Question[]): Assessment {
     description: row.description,
     status: row.status,
     createdBy: row.created_by,
+    projectId: row.project_id ?? null,
+    projectName: row.project_name ?? null,
     adoStoryId: row.ado_story_id,
     adoStoryTitle: row.ado_story_title,
     adoSource: row.ado_source,
@@ -352,17 +409,19 @@ export async function createAssessment(
   await withTransaction(async (client) => {
     await client.query(
       `INSERT INTO assessments
-         (id, title, description, status, created_by, created_at,
+         (id, title, description, status, created_by, project_id, project_name, created_at,
           ado_story_id, ado_story_title, ado_source,
           teams_meeting_id, teams_meeting_title, teams_source,
           md_file_name, md_title, audience_json)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
       [
         id,
         input.title,
         input.description,
         input.status,
         createdBy,
+        input.projectId ?? null,
+        input.projectName ?? null,
         new Date().toISOString(),
         input.adoStoryId ?? null,
         input.adoStoryTitle ?? null,

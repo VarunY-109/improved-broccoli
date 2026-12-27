@@ -318,7 +318,8 @@ export function QuestionnairesTab({
                     {summary.assessment.description}
                   </Typography>
                   {!isEmptyAudience(summary.assessment.audience) ||
-                  summary.assessment.mdFileName ? (
+                  summary.assessment.mdFileName ||
+                  summary.assessment.projectName ? (
                     <Stack
                       direction="row"
                       spacing={1}
@@ -327,6 +328,12 @@ export function QuestionnairesTab({
                       {!isEmptyAudience(summary.assessment.audience) ? (
                         <Stamp
                           label={'Audience · ' + audienceSummary(summary.assessment.audience)}
+                          color="primary.main"
+                        />
+                      ) : null}
+                      {summary.assessment.projectName ? (
+                        <Stamp
+                          label={'Project · ' + summary.assessment.projectName}
                           color="primary.main"
                         />
                       ) : null}

@@ -17,6 +17,7 @@ import {
   createSubmission,
   findUserById,
   getAssessmentById,
+  getProjectById,
   getAssessmentDraft,
   hasSubmission,
   listAssessmentsForUser,
@@ -71,6 +72,7 @@ const createAssessmentSchema = z.object({
   teamsSource: z.enum(['demo', 'graph']).optional(),
   mdFileName: z.string().trim().max(200).optional(),
   mdTitle: z.string().trim().max(300).optional(),
+  projectId: z.string().trim().max(64).optional(),
   audience: audienceSchema,
 })
 
@@ -94,7 +96,7 @@ assessmentsRouter.get('/', async (req, res, next) => {
   }
 })
 
-async function creatorOf(assessment: Assessment): Promise<PublicUser | null> {
+async function creatorOf(assessment: Pick<Assessment, 'createdBy'>): Promise<PublicUser | null> {
   const stored = await findUserById(assessment.createdBy)
   return stored ? toPublicUser(stored) : null
 }
@@ -139,7 +141,20 @@ assessmentsRouter.get('/:id', async (req, res, next) => {
 assessmentsRouter.post('/', requireRole('fde'), async (req, res, next) => {
   try {
     const input = createAssessmentSchema.parse(req.body)
-    const assessment = await createAssessment(input, req.user!.id)
+    let projectName: string | undefined
+    if (input.projectId) {
+      const project = await getProjectById(input.projectId)
+      const creator = project ? await creatorOf({ createdBy: project.createdBy }) : null
+      const accessible =
+        project &&
+        (project.createdBy === req.user!.id ||
+          (creator ? fdesShareTeam(req.user!, creator) : false))
+      if (!accessible || !project) {
+        throw new HttpError(400, 'Project not found or not accessible')
+      }
+      projectName = project.name
+    }
+    const assessment = await createAssessment({ ...input, projectName }, req.user!.id)
     res.status(201).json({ assessment })
   } catch (error) {
     next(error)
