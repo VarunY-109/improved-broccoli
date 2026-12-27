@@ -120,7 +120,17 @@ export function CreateQuestionnaireTab({
   )
 
   return (
-    <Box component="form" onSubmit={handleSubmit} noValidate>
+    <Box
+      component="form"
+      onSubmit={handleSubmit}
+      noValidate
+      sx={{
+        height: { lg: '100%' },
+        minHeight: { lg: 0 },
+        overflowY: { lg: 'auto' },
+        pb: { lg: 1 },
+      }}
+    >
       {error ? (
         <Alert severity="error" sx={{ mb: 2.5 }}>
           {error}

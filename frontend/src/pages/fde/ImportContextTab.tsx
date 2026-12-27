@@ -811,10 +811,12 @@ export function ImportContextTab({
   }
 
   return (
-    <Box>
+    <Box sx={{ height: { lg: '100%' }, minHeight: { lg: 0 } }}>
       <Box
         sx={{
           display: 'grid',
+          height: { lg: '100%' },
+          minHeight: { lg: 0 },
           gridTemplateColumns: {
             xs: '1fr',
             lg: projectRailCollapsed ? '52px minmax(0, 1fr)' : '320px minmax(0, 1fr)',
@@ -823,7 +825,16 @@ export function ImportContextTab({
           alignItems: 'start',
         }}
       >
-        <Box sx={{ position: { lg: 'sticky' }, top: { lg: 0 }, minWidth: 0 }}>
+        <Box
+          sx={{
+            position: { lg: 'sticky' },
+            top: { lg: 0 },
+            minWidth: 0,
+            minHeight: { lg: 0 },
+            maxHeight: { lg: '100%' },
+            overflowY: { lg: 'auto' },
+          }}
+        >
           {projectRailCollapsed ? (
             <Box
               sx={{
@@ -1066,7 +1077,15 @@ export function ImportContextTab({
           )}
         </Box>
 
-        <Box sx={{ minWidth: 0 }}>
+        <Box
+          sx={{
+            minWidth: 0,
+            minHeight: { lg: 0 },
+            height: { lg: '100%' },
+            overflowY: { lg: 'auto' },
+            pr: { lg: 0.5 },
+          }}
+        >
           <Typography sx={{ fontSize: 13, lineHeight: 1.6, color: 'text.secondary', mb: 2 }}>
             Start at the root: create or select a project. Every source below — Azure DevOps user
             stories, Teams meetings, MD files — belongs to that project, so context stays bifurcated
@@ -1102,7 +1121,15 @@ export function ImportContextTab({
           </Stack>
 
           {activeProject ? (
-            <Panel ticks>
+            <Panel
+              ticks
+              sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                height: { lg: '100%' },
+                minHeight: { lg: 0 },
+              }}
+            >
               <Box
                 sx={{
                   display: 'flex',
@@ -1283,7 +1310,8 @@ export function ImportContextTab({
                       display: 'grid',
                       gridTemplateColumns: { xs: '1fr', lg: '0.82fr 1.18fr' },
                       alignItems: 'stretch',
-                      minHeight: 0,
+                      flexGrow: { lg: 1 },
+                      minHeight: { lg: 0 },
                     }}
                   >
                     <Box
@@ -1294,7 +1322,6 @@ export function ImportContextTab({
                         p: 2,
                         display: 'flex',
                         flexDirection: 'column',
-                        height: { xs: 'auto', lg: 'min(68vh, 620px)' },
                         minHeight: 0,
                         overflow: { xs: 'visible', lg: 'hidden' },
                       }}
@@ -1410,7 +1437,6 @@ export function ImportContextTab({
                       sx={{
                         p: { xs: 2, md: 2.75 },
                         minWidth: 0,
-                        height: { xs: 'auto', lg: 'min(68vh, 620px)' },
                         minHeight: 0,
                         overflowY: { xs: 'visible', lg: 'auto' },
                       }}

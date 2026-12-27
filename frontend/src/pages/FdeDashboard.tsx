@@ -450,14 +450,23 @@ export function FdeDashboard() {
         sx={{
           flexGrow: 1,
           minHeight: 0,
-          overflowY: 'auto',
+          overflowY: { xs: 'auto', lg: 'hidden' },
+          display: 'flex',
+          flexDirection: 'column',
           width: '100%',
           px: { xs: 2, md: 3 },
           pb: 4,
           pt: 2.5,
         }}
       >
-        <Box sx={{ display: activeTab === 'questionnaires' ? 'block' : 'none' }}>
+        <Box
+          sx={{
+            display: activeTab === 'questionnaires' ? 'block' : 'none',
+            flexGrow: { lg: 1 },
+            minHeight: { lg: 0 },
+            height: { lg: '100%' },
+          }}
+        >
           <QuestionnairesTab
             assessments={assessments}
             summary={summary}
@@ -468,7 +477,14 @@ export function FdeDashboard() {
           />
         </Box>
 
-        <Box sx={{ display: activeTab === 'create' ? 'block' : 'none' }}>
+        <Box
+          sx={{
+            display: activeTab === 'create' ? 'block' : 'none',
+            flexGrow: { lg: 1 },
+            minHeight: { lg: 0 },
+            height: { lg: '100%' },
+          }}
+        >
           <CreateQuestionnaireTab
             error={error}
             form={{
@@ -517,7 +533,14 @@ export function FdeDashboard() {
           />
         </Box>
 
-        <Box sx={{ display: activeTab === 'import' ? 'block' : 'none' }}>
+        <Box
+          sx={{
+            display: activeTab === 'import' ? 'block' : 'none',
+            flexGrow: { lg: 1 },
+            minHeight: { lg: 0 },
+            height: { lg: '100%' },
+          }}
+        >
           <ImportContextTab
             attachedStory={attachedStory}
             attachedMeeting={attachedMeeting}

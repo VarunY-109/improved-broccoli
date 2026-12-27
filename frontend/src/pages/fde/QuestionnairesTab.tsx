@@ -78,9 +78,17 @@ export function QuestionnairesTab({
   ]
 
   return (
-    <Box>
+    <Box
+      sx={{
+        height: { lg: '100%' },
+        minHeight: { lg: 0 },
+        display: { lg: 'flex' },
+        flexDirection: { lg: 'column' },
+      }}
+    >
       <Box
         sx={{
+          flexShrink: 0,
           display: 'grid',
           gridTemplateColumns: { xs: '1fr 1fr', lg: 'repeat(4, 1fr)' },
           borderTop: '1px solid ' + colors.ink,
@@ -138,10 +146,18 @@ export function QuestionnairesTab({
           display: 'grid',
           gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 380px) minmax(0, 1fr)' },
           gap: 3,
-          alignItems: 'start',
+          alignItems: { xs: 'start', lg: 'stretch' },
+          flexGrow: { lg: 1 },
+          minHeight: { lg: 0 },
         }}
       >
-        <Panel>
+        <Panel
+          sx={{
+            height: { lg: '100%' },
+            minHeight: { lg: 0 },
+            overflowY: { lg: 'auto' },
+          }}
+        >
           <Box
             sx={{
               px: 2.25,
@@ -266,7 +282,14 @@ export function QuestionnairesTab({
           )}
         </Panel>
 
-        <Panel ticks>
+        <Panel
+          ticks
+          sx={{
+            height: { lg: '100%' },
+            minHeight: { lg: 0 },
+            overflowY: { lg: 'auto' },
+          }}
+        >
           {!summary ? (
             <EmptyState
               code="No questionnaire selected"
