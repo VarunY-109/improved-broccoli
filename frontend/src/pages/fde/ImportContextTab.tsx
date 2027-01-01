@@ -241,7 +241,6 @@ export function ImportContextTab({
   const [selectedMdIds, setSelectedMdIds] = useState<string[]>([])
   const [isLoadingMdFiles, setIsLoadingMdFiles] = useState(false)
   const [isUploadingMd, setIsUploadingMd] = useState(false)
-  const [mdTitle, setMdTitle] = useState('')
   const [mdError, setMdError] = useState('')
   const [isDragOverMd, setIsDragOverMd] = useState(false)
   const [isGeneratingFromMarkdown, setIsGeneratingFromMarkdown] = useState(false)
@@ -283,7 +282,6 @@ export function ImportContextTab({
     setAutoRefreshError('')
     setMdFiles([])
     setSelectedMdIds([])
-    setMdTitle('')
     setMdError('')
     setIsDragOverMd(false)
   }
@@ -315,7 +313,6 @@ export function ImportContextTab({
         if (cancelled) return
         setMdFiles(files)
         setSelectedMdIds(files.map((file) => file.id))
-        if (files[0]?.title) setMdTitle((current) => current || files[0].title)
       })
       .catch(() => {
         if (!cancelled) setMdError('Could not load saved files for this project.')
@@ -326,8 +323,6 @@ export function ImportContextTab({
     return () => {
       cancelled = true
     }
-    // mdTitle is intentionally not a dependency: only seed it when empty.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProject?.id])
 
   function collectAllIds(node: AdoTreeNode): string[] {
@@ -576,7 +571,6 @@ export function ImportContextTab({
         setSelectedMdIds((current) =>
           current.includes(created.id) ? current : [...current, created.id],
         )
-        setMdTitle((current) => current || created.title)
       } catch (error) {
         failures++
         if (files.length === 1) {
@@ -642,7 +636,7 @@ export function ImportContextTab({
       const joinedNames = selected.map((file) => file.fileName).join(', ')
       const result = await generateQuestionnaireFromMarkdown({
         fileName: joinedNames.length > 200 ? joinedNames.slice(0, 197) + '…' : joinedNames,
-        title: mdTitle.trim() || undefined,
+        title: selected[0]?.title || undefined,
         content: combined.slice(0, 60000),
       })
       onMarkdownDraft({
@@ -1837,14 +1831,6 @@ export function ImportContextTab({
                           </Stack>
                         </Box>
 
-                        <TextField
-                          label="Process title for generation"
-                          value={mdTitle}
-                          onChange={(event) => setMdTitle(event.target.value)}
-                          helperText="Defaults to the first saved file's heading. Used as the questionnaire draft title."
-                          slotProps={{ htmlInput: { maxLength: 200 } }}
-                        />
-
                         {(() => {
                           const combinedChars = mdFiles
                             .filter((file) => selectedMdIds.includes(file.id))
@@ -1877,7 +1863,7 @@ export function ImportContextTab({
                           >
                             {isGeneratingFromMarkdown
                               ? 'Generating draft…'
-                              : 'Generate draft from ' + selectedMdIds.length + ' file(s)'}
+                              : 'Generate draft questionnaire'}
                           </Button>
                           <Button
                             variant="text"
