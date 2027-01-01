@@ -446,7 +446,7 @@ export function CreateQuestionnaireTab({
               ) : null}
               {form.attachedMarkdown ? (
                 <Stamp
-                  label={'Markdown · ' + form.attachedMarkdown.fileName + ' attached'}
+                  label={'File · ' + form.attachedMarkdown.fileName + ' attached'}
                   color="success.main"
                 />
               ) : null}

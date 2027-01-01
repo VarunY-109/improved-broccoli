@@ -64,6 +64,38 @@ function getInitials(name: string): string {
     .toUpperCase()
 }
 
+const ADDITIONAL_FILE_EXTENSIONS = [
+  'md',
+  'markdown',
+  'txt',
+  'csv',
+  'json',
+  'pdf',
+  'docx',
+  'xlsx',
+  'xlsm',
+  'pptx',
+]
+const ADDITIONAL_FILE_ACCEPT = '.md,.markdown,.txt,.csv,.json,.pdf,.docx,.xlsx,.xlsm,.pptx'
+const MAX_ADDITIONAL_FILE_BYTES = 15 * 1024 * 1024
+
+function isSupportedAdditionalFile(fileName: string): boolean {
+  const lower = fileName.toLowerCase()
+  return ADDITIONAL_FILE_EXTENSIONS.some((extension) => lower.endsWith('.' + extension))
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return file.arrayBuffer().then((buffer) => {
+    const bytes = new Uint8Array(buffer)
+    let binary = ''
+    const chunkSize = 0x8000
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
+    }
+    return btoa(binary)
+  })
+}
+
 function fileIcon(fileName: string) {
   const lower = fileName.toLowerCase()
   if (lower.endsWith('.pdf')) return <PictureAsPdfIcon sx={{ fontSize: 20, color: 'error.main' }} />
@@ -290,7 +322,7 @@ export function ImportContextTab({
         if (files[0]?.title) setMdTitle((current) => current || files[0].title)
       })
       .catch(() => {
-        if (!cancelled) setMdError('Could not load saved Markdown files for this project.')
+        if (!cancelled) setMdError('Could not load saved files for this project.')
       })
       .finally(() => {
         if (!cancelled) setIsLoadingMdFiles(false)
@@ -534,28 +566,15 @@ export function ImportContextTab({
     setIsUploadingMd(true)
     let failures = 0
     for (const file of files) {
-      const lower = file.name.toLowerCase()
-      if (!lower.endsWith('.md') && !lower.endsWith('.markdown')) {
+      if (!isSupportedAdditionalFile(file.name) || file.size > MAX_ADDITIONAL_FILE_BYTES) {
         failures++
         continue
       }
       try {
-        const raw = await file.text()
-        if (raw.trim().length < 20) {
-          failures++
-          continue
-        }
-        const content = raw.length > 60000 ? raw.slice(0, 60000) : raw
-        const heading = content
-          .split('\n')
-          .find((line) => line.trim().startsWith('# '))
-          ?.trim()
-          .replace(/^#+\s*/, '')
-        const fallbackTitle = file.name.replace(/\.(md|markdown)$/i, '').replace(/[-_]+/g, ' ')
+        const contentBase64 = await fileToBase64(file)
         const created = await createProjectFileRequest(activeProject.id, {
           fileName: file.name,
-          title: heading || fallbackTitle,
-          content,
+          contentBase64,
         })
         setMdFiles((current) => [...current, created])
         setSelectedMdIds((current) =>
@@ -563,15 +582,18 @@ export function ImportContextTab({
         )
         setPreviewMdId(created.id)
         setMdTitle((current) => current || created.title)
-      } catch {
+      } catch (error) {
         failures++
+        if (files.length === 1) {
+          setMdError(error instanceof Error ? error.message : 'Could not save "' + file.name + '".')
+        }
       }
     }
     setIsUploadingMd(false)
-    if (failures > 0) {
+    if (failures > 0 && files.length > 1) {
       setMdError(
         failures +
-          ' file(s) could not be saved. Markdown (.md) files with at least a short paragraph are supported.',
+          ' file(s) could not be saved. Supported: Excel (.xlsx), PDF, PowerPoint (.pptx), Word (.docx), Markdown and text, up to 15 MB each.',
       )
     }
   }
@@ -901,7 +923,8 @@ export function ImportContextTab({
                     }}
                   >
                     One project per client/engagement. Everything imported underneath it — stories
-                    and MD files — and every questionnaire generated from them carries this project.
+                    and additional files — and every questionnaire generated from them carries this
+                    project.
                   </Typography>
                 </Box>
                 {activeProject ? (
@@ -1069,9 +1092,9 @@ export function ImportContextTab({
         >
           <Typography sx={{ fontSize: 13, lineHeight: 1.6, color: 'text.secondary', mb: 2 }}>
             Start at the root: create or select a project. Every source below — Azure DevOps user
-            stories and MD files — belongs to that project, so context stays bifurcated by project.
-            Pick a story or a file, then generate a draft questionnaire. The draft opens in Create
-            for review. Nothing is published automatically.
+            stories and additional files — belongs to that project, so context stays bifurcated by
+            project. Pick a story or a file, then generate a draft questionnaire. The draft opens in
+            Create for review. Nothing is published automatically.
           </Typography>
 
           <Stack
@@ -1091,7 +1114,7 @@ export function ImportContextTab({
             ) : null}
             {attachedMarkdown ? (
               <Stamp
-                label={'Markdown · ' + attachedMarkdown.fileName + ' attached'}
+                label={'File · ' + attachedMarkdown.fileName + ' attached'}
                 color="success.main"
                 solid
               />
@@ -1119,9 +1142,9 @@ export function ImportContextTab({
                   />
                   <SourceTab
                     active={sourceTab === 'md'}
-                    label="MD files"
+                    label="Additional files"
                     meta={
-                      attachedMarkdown ? attachedMarkdown.fileName : 'Markdown · upload a .md file'
+                      attachedMarkdown ? attachedMarkdown.fileName : 'Excel, PDF, PPT, MD, DOCX'
                     }
                     onClick={() => setSourceTab('md')}
                   />
@@ -1693,11 +1716,12 @@ export function ImportContextTab({
                 <Box sx={{ p: { xs: 2, md: 2.5 } }}>
                   <Stack spacing={2}>
                     <Typography sx={{ fontSize: 13, lineHeight: 1.65, color: 'text.secondary' }}>
-                      Upload Markdown files — process guides, SOPs, handover docs. Files are saved
-                      to this project on the server, so they persist after restarts: tick the ones
-                      to include, preview any of them, remove what you no longer need, then generate
-                      a draft questionnaire from the selection. Generation uses the first 12,000
-                      characters combined.
+                      Upload additional context files — Excel (.xlsx), PDF, PowerPoint (.pptx), Word
+                      (.docx), Markdown or text. Text is extracted on the server and saved to this
+                      project, so files persist after restarts: tick the ones to include, preview
+                      any of them, remove what you no longer need, then generate a draft
+                      questionnaire from the selection. Generation uses the first 12,000 characters
+                      combined.
                     </Typography>
 
                     {mdError ? <Alert severity="error">{mdError}</Alert> : null}
@@ -1724,20 +1748,20 @@ export function ImportContextTab({
                         {isUploadingMd
                           ? 'Saving files…'
                           : mdFiles.length === 0
-                            ? 'Drop .md files here'
+                            ? 'Drop files here'
                             : mdFiles.length + ' file(s) saved to this project'}
                       </Typography>
                       <Typography sx={{ mt: 0.4, fontSize: 12, color: 'text.secondary' }}>
-                        or browse your files — Markdown only, multiple allowed
+                        or browse your files — Excel, PDF, PPT, MD, DOCX · multiple allowed
                       </Typography>
                       <input
                         ref={mdInputRef}
                         type="file"
                         multiple
-                        accept=".md,.markdown,text/markdown"
+                        accept={ADDITIONAL_FILE_ACCEPT}
                         onChange={onMarkdownInputChange}
                         style={{ display: 'none' }}
-                        aria-label="Choose Markdown files"
+                        aria-label="Choose additional files"
                       />
                       <Button
                         variant="outlined"
@@ -1746,7 +1770,7 @@ export function ImportContextTab({
                         startIcon={isUploadingMd ? <CircularProgress size={15} /> : undefined}
                         onClick={() => mdInputRef.current?.click()}
                       >
-                        {isUploadingMd ? 'Saving…' : 'Add .md files'}
+                        {isUploadingMd ? 'Saving…' : 'Add files'}
                       </Button>
                     </Box>
 

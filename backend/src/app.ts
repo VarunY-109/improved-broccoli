@@ -25,7 +25,8 @@ export function createApp() {
     ...new Set([config.corsOrigin, 'http://localhost:5173', 'http://127.0.0.1:5173']),
   ]
   app.use(cors({ origin: allowedOrigins }))
-  app.use(express.json())
+  // Additional files are posted as base64 so Excel/PDF/PPTX/DOCX can be extracted server-side.
+  app.use(express.json({ limit: '30mb' }))
   app.use((req: Request, res: Response, next: NextFunction) => {
     const startedAt = Date.now()
     res.on('finish', () => {

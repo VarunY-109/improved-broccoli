@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { requireAuth, requireRole } from '../auth'
 import { HttpError } from '../errors'
+import { extractAttachmentText } from '../ado/extractText'
 import { fdesShareTeam } from '../profile'
 import {
   createProject,
@@ -59,11 +60,45 @@ projectsRouter.put('/:id/epic', requireAuth, requireRole('fde'), async (req, res
   }
 })
 
-const projectFileSchema = z.object({
-  fileName: z.string().trim().min(1).max(200),
-  title: z.string().trim().max(200).optional().default(''),
-  content: z.string().trim().min(20).max(60000),
-})
+const projectFileSchema = z
+  .object({
+    fileName: z.string().trim().min(1).max(200),
+    title: z.string().trim().max(200).optional().default(''),
+    // Plain text content (legacy/API clients) or base64 bytes for server-side extraction.
+    content: z.string().trim().min(20).max(60000).optional(),
+    contentBase64: z.string().min(1).max(30_000_000).optional(),
+  })
+  .refine((value) => Boolean(value.content || value.contentBase64), {
+    message: 'Either content or contentBase64 is required',
+  })
+
+const SUPPORTED_FILE_EXTENSIONS = new Set([
+  'md',
+  'markdown',
+  'txt',
+  'csv',
+  'json',
+  'pdf',
+  'docx',
+  'xlsx',
+  'xlsm',
+  'pptx',
+])
+
+function titleFromContent(content: string, fileName: string): string {
+  const heading = content
+    .split('\n')
+    .find((line) => line.trim().startsWith('# '))
+    ?.trim()
+    .replace(/^#+\s*/, '')
+  if (heading) return heading.slice(0, 120)
+  return (
+    fileName
+      .replace(/\.[^.]+$/, '')
+      .replace(/[-_]+/g, ' ')
+      .trim() || 'Uploaded document'
+  )
+}
 
 projectsRouter.get('/:id/files', requireAuth, requireRole('fde'), async (req, res, next) => {
   try {
@@ -78,7 +113,40 @@ projectsRouter.post('/:id/files', requireAuth, requireRole('fde'), async (req, r
   try {
     const input = projectFileSchema.parse(req.body)
     const project = await accessibleProjectOr404(req.params.id, req.user!)
-    const file = await createProjectFile(project.id, input, req.user!.id)
+    let content = input.content ?? ''
+    if (input.contentBase64) {
+      const extension = input.fileName.split('.').pop()?.toLowerCase() ?? ''
+      if (!SUPPORTED_FILE_EXTENSIONS.has(extension)) {
+        throw new HttpError(
+          400,
+          'Unsupported file type .' +
+            extension +
+            '. Upload Excel (.xlsx), PDF, PowerPoint (.pptx), Word (.docx), Markdown or text files.',
+        )
+      }
+      const buffer = Buffer.from(input.contentBase64, 'base64')
+      const extracted = await extractAttachmentText(buffer, input.fileName, 60000)
+      if (!extracted.text.trim()) {
+        throw new HttpError(
+          400,
+          extracted.note ?? 'No readable text could be extracted from "' + input.fileName + '".',
+        )
+      }
+      content = extracted.text.trim()
+    }
+    const trimmed = content.trim()
+    if (trimmed.length < 20) {
+      throw new HttpError(400, 'That file has almost no readable text.')
+    }
+    const file = await createProjectFile(
+      project.id,
+      {
+        fileName: input.fileName,
+        title: input.title?.trim() || titleFromContent(trimmed, input.fileName),
+        content: trimmed,
+      },
+      req.user!.id,
+    )
     res.status(201).json({ file })
   } catch (error) {
     next(error)

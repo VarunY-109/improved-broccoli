@@ -187,7 +187,7 @@ export function QuestionnairesTab({
               sx={{ p: 2.25 }}
             >
               <Typography sx={{ fontSize: 13, lineHeight: 1.6, color: 'text.secondary' }}>
-                Create one from scratch or draft it from an ADO story or Markdown file.
+                Create one from scratch or draft it from an ADO story or an additional file.
               </Typography>
               <Button
                 variant="outlined"
@@ -362,7 +362,7 @@ export function QuestionnairesTab({
                       ) : null}
                       {summary.assessment.mdFileName ? (
                         <Stamp
-                          label={'Markdown · ' + summary.assessment.mdFileName}
+                          label={'File · ' + summary.assessment.mdFileName}
                           color="success.main"
                         />
                       ) : null}

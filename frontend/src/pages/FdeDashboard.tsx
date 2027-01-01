@@ -310,7 +310,7 @@ export function FdeDashboard() {
     setAttachedStory(null)
     setGenerateError('')
     setGenerateSuccess(
-      'Draft from Markdown file "' +
+      'Draft from file "' +
         result.markdown.fileName +
         '" loaded (' +
         result.model +

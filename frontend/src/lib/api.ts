@@ -118,7 +118,7 @@ export async function fetchProjectFiles(projectId: string): Promise<ProjectFile[
 
 export async function createProjectFile(
   projectId: string,
-  input: { fileName: string; title?: string; content: string },
+  input: { fileName: string; title?: string; content?: string; contentBase64?: string },
 ): Promise<ProjectFile> {
   const data = await request<{ file: ProjectFile }>(
     '/api/projects/' + encodeURIComponent(projectId) + '/files',
