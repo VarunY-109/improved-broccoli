@@ -239,7 +239,6 @@ export function ImportContextTab({
   const activeProjectIdRef = useRef<string | null>(activeProject?.id ?? null)
   const [mdFiles, setMdFiles] = useState<ProjectFile[]>([])
   const [selectedMdIds, setSelectedMdIds] = useState<string[]>([])
-  const [previewMdId, setPreviewMdId] = useState<string | null>(null)
   const [isLoadingMdFiles, setIsLoadingMdFiles] = useState(false)
   const [isUploadingMd, setIsUploadingMd] = useState(false)
   const [mdTitle, setMdTitle] = useState('')
@@ -284,7 +283,6 @@ export function ImportContextTab({
     setAutoRefreshError('')
     setMdFiles([])
     setSelectedMdIds([])
-    setPreviewMdId(null)
     setMdTitle('')
     setMdError('')
     setIsDragOverMd(false)
@@ -308,7 +306,6 @@ export function ImportContextTab({
     if (!projectId) {
       setMdFiles([])
       setSelectedMdIds([])
-      setPreviewMdId(null)
       return
     }
     let cancelled = false
@@ -318,7 +315,6 @@ export function ImportContextTab({
         if (cancelled) return
         setMdFiles(files)
         setSelectedMdIds(files.map((file) => file.id))
-        setPreviewMdId(files[0]?.id ?? null)
         if (files[0]?.title) setMdTitle((current) => current || files[0].title)
       })
       .catch(() => {
@@ -580,7 +576,6 @@ export function ImportContextTab({
         setSelectedMdIds((current) =>
           current.includes(created.id) ? current : [...current, created.id],
         )
-        setPreviewMdId(created.id)
         setMdTitle((current) => current || created.title)
       } catch (error) {
         failures++
@@ -618,11 +613,7 @@ export function ImportContextTab({
     setMdError('')
     try {
       await deleteProjectFileRequest(activeProject.id, file.id)
-      setMdFiles((current) => {
-        const next = current.filter((candidate) => candidate.id !== file.id)
-        setPreviewMdId((previewId) => (previewId === file.id ? (next[0]?.id ?? null) : previewId))
-        return next
-      })
+      setMdFiles((current) => current.filter((candidate) => candidate.id !== file.id))
       setSelectedMdIds((current) => current.filter((id) => id !== file.id))
     } catch {
       setMdError('Could not remove "' + file.fileName + '". Please try again.')
@@ -1785,7 +1776,6 @@ export function ImportContextTab({
                           <Stack spacing={1} sx={{ mt: 1 }}>
                             {mdFiles.map((file) => {
                               const included = selectedMdIds.includes(file.id)
-                              const isPreview = previewMdId === file.id
                               return (
                                 <Box
                                   key={file.id}
@@ -1794,9 +1784,7 @@ export function ImportContextTab({
                                     alignItems: 'center',
                                     gap: 1,
                                     border: '1px solid ' + colors.border,
-                                    borderLeft:
-                                      '2px solid ' + (isPreview ? colors.brand : colors.border),
-                                    bgcolor: isPreview ? colors.surfaceSubtle : colors.surface,
+                                    bgcolor: colors.surface,
                                     px: 1.25,
                                     py: 0.75,
                                   }}
@@ -1814,23 +1802,7 @@ export function ImportContextTab({
                                     }}
                                   />
                                   {fileIcon(file.fileName)}
-                                  <Box
-                                    component="button"
-                                    type="button"
-                                    onClick={() => setPreviewMdId(file.id)}
-                                    sx={{
-                                      all: 'unset',
-                                      cursor: 'pointer',
-                                      flexGrow: 1,
-                                      minWidth: 0,
-                                      textAlign: 'left',
-                                      '&:focus-visible': {
-                                        outline: '2px solid',
-                                        outlineColor: colors.brand,
-                                        outlineOffset: 2,
-                                      },
-                                    }}
-                                  >
+                                  <Box sx={{ flexGrow: 1, minWidth: 0 }}>
                                     <Typography
                                       noWrap
                                       sx={{
@@ -1850,14 +1822,6 @@ export function ImportContextTab({
                                       {file.title} · {file.content.length.toLocaleString()} chars
                                     </Typography>
                                   </Box>
-                                  <Button
-                                    size="small"
-                                    variant={isPreview ? 'contained' : 'text'}
-                                    onClick={() => setPreviewMdId(file.id)}
-                                    sx={{ flexShrink: 0, minHeight: 28, px: 1 }}
-                                  >
-                                    {isPreview ? 'Previewing' : 'Preview'}
-                                  </Button>
                                   <IconButton
                                     size="small"
                                     aria-label={'Remove ' + file.fileName}
@@ -1882,44 +1846,15 @@ export function ImportContextTab({
                         />
 
                         {(() => {
-                          const previewFile =
-                            mdFiles.find((file) => file.id === previewMdId) ?? mdFiles[0]
                           const combinedChars = mdFiles
                             .filter((file) => selectedMdIds.includes(file.id))
                             .reduce((sum, file) => sum + file.content.length, 0)
-                          return previewFile ? (
-                            <>
-                              {combinedChars > 12000 ? (
-                                <Alert severity="info">
-                                  Selected files total {combinedChars.toLocaleString()} characters —
-                                  generation will use the first 12,000. Tick fewer files or put the
-                                  most relevant sections first.
-                                </Alert>
-                              ) : null}
-                              <Box>
-                                <MonoLabel sx={{ fontSize: 9.5 }}>
-                                  Preview · {previewFile.fileName}
-                                </MonoLabel>
-                                <Box
-                                  sx={{
-                                    mt: 1,
-                                    maxHeight: 320,
-                                    overflowY: 'auto',
-                                    border: '1px solid ' + colors.borderSoft,
-                                    bgcolor: colors.surfaceSubtle,
-                                    p: 2,
-                                    fontFamily: fonts.mono,
-                                    fontSize: 12,
-                                    lineHeight: 1.65,
-                                    color: 'text.secondary',
-                                    whiteSpace: 'pre-wrap',
-                                    wordBreak: 'break-word',
-                                  }}
-                                >
-                                  {previewFile.content}
-                                </Box>
-                              </Box>
-                            </>
+                          return combinedChars > 12000 ? (
+                            <Alert severity="info">
+                              Selected files total {combinedChars.toLocaleString()} characters —
+                              generation will use the first 12,000. Tick fewer files or put the most
+                              relevant sections first.
+                            </Alert>
                           ) : null
                         })()}
 
