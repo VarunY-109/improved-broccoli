@@ -66,6 +66,8 @@ export interface CreateAiState {
   aiReply: string
   aiError: string
   isPinging: boolean
+  isGeneratingFromStory: boolean
+  onGenerateFromStory: () => void
   onProcessTitleChange: (value: string) => void
   onProcessContextChange: (value: string) => void
   onGenerate: () => void
@@ -494,6 +496,32 @@ export function CreateQuestionnaireTab({
               You can edit everything before publishing.
             </Typography>
             <Stack spacing={1.5} sx={{ mt: 2 }}>
+              {form.attachedStory ? (
+                <Box>
+                  <MonoLabel sx={{ fontSize: 9.5 }}>
+                    Attached ADO context · Story #{form.attachedStory.id}
+                  </MonoLabel>
+                  <Button
+                    type="button"
+                    variant="contained"
+                    fullWidth
+                    startIcon={
+                      ai.isGeneratingFromStory ? (
+                        <CircularProgress size={16} color="inherit" />
+                      ) : (
+                        <AutoAwesomeIcon />
+                      )
+                    }
+                    onClick={ai.onGenerateFromStory}
+                    disabled={ai.isGeneratingFromStory}
+                    sx={{ mt: 0.75 }}
+                  >
+                    {ai.isGeneratingFromStory
+                      ? 'Generating from story…'
+                      : 'Generate draft from story #' + form.attachedStory.id}
+                  </Button>
+                </Box>
+              ) : null}
               <TextField
                 label="Process title"
                 value={ai.processTitle}

@@ -12,6 +12,7 @@ import {
   fetchSummary,
   fetchUsers,
   generateQuestionnaireDraft,
+  generateQuestionnaireFromStory,
   pingAi,
 } from '../lib/api'
 import { emptyAudience, normalizeAudience, profileComplete } from '../lib/profileOptions'
@@ -53,6 +54,7 @@ export function FdeDashboard() {
   const [processTitle, setProcessTitle] = useState('')
   const [processContext, setProcessContext] = useState('')
   const [isGeneratingAi, setIsGeneratingAi] = useState(false)
+  const [isGeneratingStory, setIsGeneratingStory] = useState(false)
   const [generateError, setGenerateError] = useState('')
   const [generateSuccess, setGenerateSuccess] = useState('')
   const [attachedStory, setAttachedStory] = useState<AttachedStory | null>(null)
@@ -243,27 +245,43 @@ export function FdeDashboard() {
     }
   }
 
-  function handleStoryDraft(result: {
-    draft: GeneratedQuestionnaireDraft
-    story: AttachedStory
-    model: string
-    attachmentsUsed: string[]
-  }) {
-    applyDraft(result.draft)
-    setAttachedStory(result.story)
+  function handleUseStory(story: AttachedStory) {
+    setAttachedStory(story)
     setGenerateError('')
     setGenerateSuccess(
-      'Draft from story #' +
-        result.story.id +
-        ' loaded (' +
-        result.model +
-        ', ' +
-        result.attachmentsUsed.length +
-        ' attachment' +
-        (result.attachmentsUsed.length === 1 ? '' : 's') +
-        '). Review it, then publish.',
+      'Story #' +
+        story.id +
+        ' attached as context. Use "Generate draft from story" in the AI panel to create a draft.',
     )
     selectTab('create')
+  }
+
+  async function handleGenerateFromStory() {
+    if (!attachedStory) return
+    setGenerateError('')
+    setGenerateSuccess('')
+    setIsGeneratingStory(true)
+    try {
+      const result = await generateQuestionnaireFromStory(attachedStory.id)
+      applyDraft(result.draft)
+      setGenerateSuccess(
+        'Draft from story #' +
+          result.story.id +
+          ' loaded (' +
+          result.model +
+          ', ' +
+          result.attachmentsUsed.length +
+          ' attachment' +
+          (result.attachmentsUsed.length === 1 ? '' : 's') +
+          '). Review it, then publish.',
+      )
+    } catch (storyError) {
+      setGenerateError(
+        storyError instanceof Error ? storyError.message : 'Could not generate from story',
+      )
+    } finally {
+      setIsGeneratingStory(false)
+    }
   }
 
   async function handleCreateProject(input: {
@@ -437,6 +455,8 @@ export function FdeDashboard() {
               aiReply,
               aiError,
               isPinging: isPingingAi,
+              isGeneratingFromStory: isGeneratingStory,
+              onGenerateFromStory: () => void handleGenerateFromStory(),
               onProcessTitleChange: setProcessTitle,
               onProcessContextChange: setProcessContext,
               onGenerate: () => void handleGenerateAiDraft(),
@@ -462,7 +482,7 @@ export function FdeDashboard() {
             onSelectProject={handleSelectProject}
             onCreateProject={handleCreateProject}
             onPersistProjectEpic={handlePersistProjectEpic}
-            onStoryDraft={handleStoryDraft}
+            onUseStory={handleUseStory}
           />
         </Box>
       </Box>

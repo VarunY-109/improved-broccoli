@@ -39,14 +39,12 @@ import {
   fetchProjectFiles as fetchProjectFilesRequest,
   fetchEpicRefreshSetting,
   fetchStoryDesign,
-  generateQuestionnaireFromStory,
   saveEpicRefreshSetting,
 } from '../../lib/api'
 import { colors, fonts } from '../../theme'
 import type {
   AdoTreeNode,
   EpicRefreshSetting,
-  GeneratedQuestionnaireDraft,
   Project,
   ProjectFile,
   StoryDesign,
@@ -177,7 +175,7 @@ export function ImportContextTab({
   onSelectProject,
   onCreateProject,
   onPersistProjectEpic,
-  onStoryDraft,
+  onUseStory,
 }: {
   attachedStory: AttachedStory | null
   projects: Project[]
@@ -185,12 +183,7 @@ export function ImportContextTab({
   onSelectProject: (project: Project | null) => void
   onCreateProject: (input: { name: string; description: string }) => Promise<Project>
   onPersistProjectEpic: (project: Project, epicId: string) => Promise<void>
-  onStoryDraft: (result: {
-    draft: GeneratedQuestionnaireDraft
-    story: AttachedStory
-    model: string
-    attachmentsUsed: string[]
-  }) => void
+  onUseStory: (story: AttachedStory) => void
 }) {
   const [sourceTab, setSourceTab] = useState<'ado' | 'md'>('ado')
   const [projectName, setProjectName] = useState('')
@@ -241,7 +234,6 @@ export function ImportContextTab({
   const [epicRefreshedAt, setEpicRefreshedAt] = useState<string | null>(null)
   const [isLoadingDesign, setIsLoadingDesign] = useState(false)
   const [adoError, setAdoError] = useState('')
-  const [isGeneratingFromStory, setIsGeneratingFromStory] = useState(false)
   const [autoRefresh, setAutoRefresh] = useState<EpicRefreshSetting | null>(null)
   const [refreshDialogOpen, setRefreshDialogOpen] = useState(false)
   const [autoRefreshHours, setAutoRefreshHours] = useState('4')
@@ -511,24 +503,6 @@ export function ImportContextTab({
       )
     } finally {
       setIsLoadingDesign(false)
-    }
-  }
-
-  async function handleGenerateFromStory() {
-    if (!selectedStoryId) return
-    setAdoError('')
-    setIsGeneratingFromStory(true)
-    try {
-      const result = await generateQuestionnaireFromStory(selectedStoryId)
-      onStoryDraft(result)
-    } catch (storyGenerateError) {
-      setAdoError(
-        storyGenerateError instanceof Error
-          ? storyGenerateError.message
-          : 'Could not generate from story',
-      )
-    } finally {
-      setIsGeneratingFromStory(false)
     }
   }
 
@@ -1598,23 +1572,21 @@ export function ImportContextTab({
                             }}
                           >
                             <Button
-                              variant="contained"
-                              startIcon={
-                                isGeneratingFromStory ? (
-                                  <CircularProgress size={16} color="inherit" />
-                                ) : (
-                                  <AutoAwesomeIcon />
-                                )
+                              variant="outlined"
+                              startIcon={<AutoAwesomeIcon />}
+                              onClick={() =>
+                                onUseStory({
+                                  id: storyDesign.id,
+                                  title: storyDesign.title,
+                                  source: storyDesign.source,
+                                })
                               }
-                              onClick={() => void handleGenerateFromStory()}
-                              disabled={isGeneratingFromStory}
                             >
-                              {isGeneratingFromStory
-                                ? 'Generating draft…'
-                                : 'Generate draft questionnaire'}
+                              Use this story in Create
                             </Button>
                             <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
-                              The draft opens in Create for review.
+                              Attaches the story to Create, where you can generate a draft
+                              questionnaire from it.
                             </Typography>
                           </Box>
                         </Stack>
