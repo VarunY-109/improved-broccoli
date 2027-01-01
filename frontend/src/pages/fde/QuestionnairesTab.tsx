@@ -267,7 +267,7 @@ export function QuestionnairesTab({
                         }}
                       >
                         {assessment.questionCount} questions · {assessment.submissionCount}{' '}
-                        responses
+                        responses · {assessment.projectName ?? 'Unassigned'}
                       </Typography>
                     </Box>
                     <Stamp

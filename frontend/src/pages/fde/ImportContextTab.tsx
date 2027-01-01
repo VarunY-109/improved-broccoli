@@ -265,14 +265,22 @@ export function ImportContextTab({
 
   function selectProject(project: Project | null) {
     activeProjectIdRef.current = project?.id ?? null
-    resetSourceContext()
     onSelectProject(project)
-    // The Epic number is asked once per project: re-selecting a project with
-    // a saved Epic reloads its board automatically (Change Epic edits it).
-    if (project?.adoEpicId) {
-      void lookupEpic(project.adoEpicId)
-    }
   }
+
+  // The active project is shared with the other FDE tabs (global switcher),
+  // so react to any change here: drop the previous project's loaded board,
+  // story and files, then auto-load the newly active project's saved Epic.
+  const lastProjectIdRef = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    const id = activeProject?.id ?? null
+    if (lastProjectIdRef.current === id) return
+    lastProjectIdRef.current = id
+    activeProjectIdRef.current = id
+    resetSourceContext()
+    if (activeProject?.adoEpicId) void lookupEpic(activeProject.adoEpicId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProject?.id, activeProject?.adoEpicId])
 
   // Markdown files belong to the active project and persist server-side:
   // reload the saved list whenever the project changes (incl. after restart).

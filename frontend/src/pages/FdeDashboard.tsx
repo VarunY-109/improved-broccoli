@@ -1,7 +1,8 @@
-import { Alert, Box, Button, Link, Tab, Tabs } from '@mui/material'
+import { Alert, Box, Button, Link, MenuItem, Tab, Tabs, TextField, Typography } from '@mui/material'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AppHeader } from '../components/AppHeader'
+import { EmptyState, MonoLabel, Panel } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import {
   createAssessment,
@@ -33,6 +34,7 @@ import { QuestionnairesTab } from './fde/QuestionnairesTab'
 import type { AttachedStory, FdeTab } from './fde/types'
 
 const emptyQuestion: QuestionDraft = { type: 'statement', text: '', optionsText: '' }
+const ACTIVE_PROJECT_STORAGE_KEY = 'expert-signal-active-project'
 
 export function FdeDashboard() {
   const { user } = useAuth()
@@ -59,8 +61,17 @@ export function FdeDashboard() {
   const [generateSuccess, setGenerateSuccess] = useState('')
   const [attachedStory, setAttachedStory] = useState<AttachedStory | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)
+    } catch {
+      return null
+    }
+  })
   const activeProject = projects.find((project) => project.id === activeProjectId) ?? null
+  const visibleAssessments = activeProject
+    ? assessments.filter((assessment) => assessment.projectId === activeProject.id)
+    : assessments
 
   const loadAssessments = useCallback(async () => {
     setIsLoading(true)
@@ -80,9 +91,23 @@ export function FdeDashboard() {
 
   useEffect(() => {
     void fetchProjects()
-      .then(setProjects)
+      .then((loaded) => {
+        setProjects(loaded)
+        setActiveProjectId((current) =>
+          current && loaded.some((project) => project.id === current) ? current : null,
+        )
+      })
       .catch(() => undefined)
   }, [])
+
+  useEffect(() => {
+    try {
+      if (activeProjectId) localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, activeProjectId)
+      else localStorage.removeItem(ACTIVE_PROJECT_STORAGE_KEY)
+    } catch {
+      // Persistence is a nicety; the in-memory selection still applies.
+    }
+  }, [activeProjectId])
 
   useEffect(() => {
     void fetchUsers()
@@ -300,10 +325,27 @@ export function FdeDashboard() {
     )
   }
 
-  function handleSelectProject(project: Project | null) {
-    setActiveProjectId(project?.id ?? null)
-    // Attached context belongs to the previously selected project root.
+  function switchProject(projectId: string | null) {
+    if (projectId === activeProjectId) return
+    setActiveProjectId(projectId)
+    // Switching project clears anything scoped to the previous one.
+    setSummary(null)
+    setError('')
+    setTitle('')
+    setDescription('')
+    setQuestions([{ ...emptyQuestion }])
+    setProcessTitle('')
+    setProcessContext('')
     setAttachedStory(null)
+    setAudience(emptyAudience())
+    setGenerateError('')
+    setGenerateSuccess('')
+    setAiError('')
+    setAiReply('')
+  }
+
+  function handleSelectProject(project: Project | null) {
+    switchProject(project?.id ?? null)
   }
 
   return (
@@ -343,7 +385,16 @@ export function FdeDashboard() {
           </Alert>
         ) : null}
 
-        <Box sx={{ borderBottom: '1px solid ' + colors.borderSoft }}>
+        <Box
+          sx={{
+            borderBottom: '1px solid ' + colors.borderSoft,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 2,
+            flexWrap: 'wrap',
+          }}
+        >
           <Tabs
             value={activeTab}
             onChange={(_event, value: FdeTab) => selectTab(value)}
@@ -370,12 +421,51 @@ export function FdeDashboard() {
             <Tab
               value="questionnaires"
               label={
-                '01 · Questionnaires' + (assessments.length ? ' (' + assessments.length + ')' : '')
+                '01 · Questionnaires' +
+                (visibleAssessments.length ? ' (' + visibleAssessments.length + ')' : '')
               }
             />
             <Tab value="create" label="02 · Create" />
             <Tab value="import" label="03 · Import context" />
           </Tabs>
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1,
+              pb: 0.5,
+              flexShrink: 0,
+            }}
+          >
+            <MonoLabel sx={{ fontSize: 9, letterSpacing: '0.1em' }}>Project</MonoLabel>
+            <TextField
+              select
+              size="small"
+              value={activeProjectId ?? ''}
+              onChange={(event) => switchProject(event.target.value || null)}
+              sx={{ minWidth: 190 }}
+              slotProps={{
+                select: {
+                  displayEmpty: true,
+                  inputProps: { 'aria-label': 'Active project' },
+                },
+                htmlInput: { 'aria-label': 'Active project' },
+              }}
+            >
+              {activeTab === 'questionnaires' ? (
+                <MenuItem value="">All projects</MenuItem>
+              ) : activeProjectId ? null : (
+                <MenuItem value="" disabled>
+                  Select a project…
+                </MenuItem>
+              )}
+              {projects.map((project) => (
+                <MenuItem key={project.id} value={project.id}>
+                  {project.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Box>
         </Box>
       </Box>
 
@@ -401,8 +491,22 @@ export function FdeDashboard() {
             height: { lg: '100%' },
           }}
         >
+          {projects.length === 0 ? (
+            <Alert
+              severity="info"
+              sx={{ mb: 2 }}
+              action={
+                <Button size="small" onClick={() => selectTab('import')}>
+                  Open Import context
+                </Button>
+              }
+            >
+              No projects yet. Create a project in Import context to start organising
+              questionnaires.
+            </Alert>
+          ) : null}
           <QuestionnairesTab
-            assessments={assessments}
+            assessments={visibleAssessments}
             summary={summary}
             isLoading={isLoading}
             error={activeTab === 'questionnaires' ? error : ''}
@@ -419,52 +523,75 @@ export function FdeDashboard() {
             height: { lg: '100%' },
           }}
         >
-          <CreateQuestionnaireTab
-            error={error}
-            form={{
-              title,
-              description,
-              status,
-              questions,
-              validQuestionCount,
-              missionReady,
-              checklist: launchChecklist,
-              attachedStory,
-              project: activeProject,
-              audience,
-              onAudienceChange: setAudience,
-              users,
-              onTitleChange: setTitle,
-              onDescriptionChange: setDescription,
-              onStatusChange: setStatus,
-              onQuestionChange: updateQuestion,
-              onAddQuestion: () => setQuestions((current) => [...current, { ...emptyQuestion }]),
-              onRemoveQuestion: (index) =>
-                setQuestions((current) =>
-                  current.length > 1
-                    ? current.filter((_, questionIndex) => questionIndex !== index)
-                    : current,
-                ),
-            }}
-            ai={{
-              processTitle,
-              processContext,
-              isGenerating: isGeneratingAi,
-              generateError,
-              generateSuccess,
-              aiReply,
-              aiError,
-              isPinging: isPingingAi,
-              isGeneratingFromStory: isGeneratingStory,
-              onGenerateFromStory: () => void handleGenerateFromStory(),
-              onProcessTitleChange: setProcessTitle,
-              onProcessContextChange: setProcessContext,
-              onGenerate: () => void handleGenerateAiDraft(),
-              onPing: () => void handleAiPing(),
-            }}
-            onSubmit={() => void submitQuestionnaire()}
-            onGoToImport={() => selectTab('import')}
-          />
+          {!activeProject ? (
+            <Panel>
+              <EmptyState
+                code="No project selected"
+                title="Select a project to create a questionnaire."
+                traceSeed={5}
+              >
+                <Typography sx={{ fontSize: 13, lineHeight: 1.65, color: 'text.secondary' }}>
+                  Pick a project in the switcher above, or create a new one in Import context —
+                  questionnaires are always created inside a project.
+                </Typography>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={() => selectTab('import')}
+                  sx={{ mt: 1.5 }}
+                >
+                  Go to Import context
+                </Button>
+              </EmptyState>
+            </Panel>
+          ) : (
+            <CreateQuestionnaireTab
+              error={error}
+              form={{
+                title,
+                description,
+                status,
+                questions,
+                validQuestionCount,
+                missionReady,
+                checklist: launchChecklist,
+                attachedStory,
+                project: activeProject,
+                audience,
+                onAudienceChange: setAudience,
+                users,
+                onTitleChange: setTitle,
+                onDescriptionChange: setDescription,
+                onStatusChange: setStatus,
+                onQuestionChange: updateQuestion,
+                onAddQuestion: () => setQuestions((current) => [...current, { ...emptyQuestion }]),
+                onRemoveQuestion: (index) =>
+                  setQuestions((current) =>
+                    current.length > 1
+                      ? current.filter((_, questionIndex) => questionIndex !== index)
+                      : current,
+                  ),
+              }}
+              ai={{
+                processTitle,
+                processContext,
+                isGenerating: isGeneratingAi,
+                generateError,
+                generateSuccess,
+                aiReply,
+                aiError,
+                isPinging: isPingingAi,
+                isGeneratingFromStory: isGeneratingStory,
+                onGenerateFromStory: () => void handleGenerateFromStory(),
+                onProcessTitleChange: setProcessTitle,
+                onProcessContextChange: setProcessContext,
+                onGenerate: () => void handleGenerateAiDraft(),
+                onPing: () => void handleAiPing(),
+              }}
+              onSubmit={() => void submitQuestionnaire()}
+              onGoToImport={() => selectTab('import')}
+            />
+          )}
         </Box>
 
         <Box
