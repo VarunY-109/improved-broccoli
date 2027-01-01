@@ -5,8 +5,3 @@ export interface AttachedStory {
   title: string
   source: 'demo' | 'ado'
 }
-
-export interface AttachedMarkdown {
-  fileName: string
-  title: string
-}

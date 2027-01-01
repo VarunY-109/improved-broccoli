@@ -29,7 +29,7 @@ import type {
 import { CreateQuestionnaireTab } from './fde/CreateQuestionnaireTab'
 import { ImportContextTab } from './fde/ImportContextTab'
 import { QuestionnairesTab } from './fde/QuestionnairesTab'
-import type { AttachedMarkdown, AttachedStory, FdeTab } from './fde/types'
+import type { AttachedStory, FdeTab } from './fde/types'
 
 const emptyQuestion: QuestionDraft = { type: 'statement', text: '', optionsText: '' }
 
@@ -56,7 +56,6 @@ export function FdeDashboard() {
   const [generateError, setGenerateError] = useState('')
   const [generateSuccess, setGenerateSuccess] = useState('')
   const [attachedStory, setAttachedStory] = useState<AttachedStory | null>(null)
-  const [attachedMarkdown, setAttachedMarkdown] = useState<AttachedMarkdown | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
   const activeProject = projects.find((project) => project.id === activeProjectId) ?? null
@@ -168,12 +167,6 @@ export function FdeDashboard() {
               adoSource: attachedStory.source,
             }
           : {}),
-        ...(attachedMarkdown
-          ? {
-              mdFileName: attachedMarkdown.fileName,
-              mdTitle: attachedMarkdown.title,
-            }
-          : {}),
         ...(activeProject ? { projectId: activeProject.id } : {}),
         audience: normalizeAudience(audience),
         questions: questions.map((question) => ({
@@ -197,7 +190,6 @@ export function FdeDashboard() {
       setProcessTitle('')
       setProcessContext('')
       setAttachedStory(null)
-      setAttachedMarkdown(null)
       setAudience(emptyAudience())
       setGenerateError('')
       setGenerateSuccess('')
@@ -259,7 +251,6 @@ export function FdeDashboard() {
   }) {
     applyDraft(result.draft)
     setAttachedStory(result.story)
-    setAttachedMarkdown(null)
     setGenerateError('')
     setGenerateSuccess(
       'Draft from story #' +
@@ -295,32 +286,6 @@ export function FdeDashboard() {
     setActiveProjectId(project?.id ?? null)
     // Attached context belongs to the previously selected project root.
     setAttachedStory(null)
-    setAttachedMarkdown(null)
-  }
-
-  function handleMarkdownDraft(result: {
-    draft: GeneratedQuestionnaireDraft
-    markdown: AttachedMarkdown
-    model: string
-    chars: number
-    truncated: boolean
-  }) {
-    applyDraft(result.draft)
-    setAttachedMarkdown(result.markdown)
-    setAttachedStory(null)
-    setGenerateError('')
-    setGenerateSuccess(
-      'Draft from file "' +
-        result.markdown.fileName +
-        '" loaded (' +
-        result.model +
-        ', ' +
-        result.chars.toLocaleString() +
-        ' characters' +
-        (result.truncated ? ', truncated for generation' : '') +
-        '). Review it, then publish.',
-    )
-    selectTab('create')
   }
 
   return (
@@ -447,7 +412,6 @@ export function FdeDashboard() {
               missionReady,
               checklist: launchChecklist,
               attachedStory,
-              attachedMarkdown,
               project: activeProject,
               audience,
               onAudienceChange: setAudience,
@@ -493,14 +457,12 @@ export function FdeDashboard() {
         >
           <ImportContextTab
             attachedStory={attachedStory}
-            attachedMarkdown={attachedMarkdown}
             projects={projects}
             activeProject={activeProject}
             onSelectProject={handleSelectProject}
             onCreateProject={handleCreateProject}
             onPersistProjectEpic={handlePersistProjectEpic}
             onStoryDraft={handleStoryDraft}
-            onMarkdownDraft={handleMarkdownDraft}
           />
         </Box>
       </Box>

@@ -208,21 +208,6 @@ export async function generateQuestionnaireDraft(
   })
 }
 
-export async function generateQuestionnaireFromMarkdown(input: {
-  fileName: string
-  title?: string
-  content: string
-}): Promise<{
-  draft: GeneratedQuestionnaireDraft
-  model: string
-  file: { fileName: string; title: string; chars: number; truncated: boolean }
-}> {
-  return request('/api/ai/generate-from-markdown', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  })
-}
-
 export function dashboardPathForRole(role: Role): string {
   return role === 'fde' ? '/fde' : '/sme'
 }
