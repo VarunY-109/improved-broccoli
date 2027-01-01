@@ -8,6 +8,8 @@ import { HttpError } from './errors'
 import { logger } from './logger'
 import { aiRouter } from './routes/ai'
 import { projectsRouter } from './routes/projects'
+import { mcpKeysRouter } from './routes/mcpKeys'
+import { mcpRouter } from './routes/mcp'
 import { adoRouter } from './routes/ado'
 import { assessmentsRouter } from './routes/assessments'
 import { authRouter } from './routes/auth'
@@ -59,6 +61,8 @@ export function createApp() {
   app.use('/api/auth', authRouter)
   app.use('/api/assessments', assessmentsRouter)
   app.use('/api/projects', projectsRouter)
+  app.use('/api/mcp-keys', mcpKeysRouter)
+  app.use('/api/mcp', mcpRouter)
   app.use('/api/ai', aiRouter)
   app.use('/api/ado', adoRouter)
   app.use('/api/voice', voiceRouter)

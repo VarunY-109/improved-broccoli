@@ -80,6 +80,13 @@ Deployment (2 containers + managed services; details in `infra/azure-container-a
 - Frontend container (`frontend/Dockerfile`, nginx): `VITE_API_BASE_URL` is a **build-time** arg (backend FQDN) — app at the frontend ingress FQDN, `/healthz` for probes. Login portals: `/login` (choose FDE or SME) → `/fde` or `/sme` dashboards.
 - Local: `docker compose -f docker-compose.local.yml up -d` for Postgres+Redis only, apps via `npm run dev` on the host.
 
+## MCP server — Streamable HTTP (`/api/mcp`)
+
+- Hosted inside the backend Express app (`backend/src/routes/mcp.ts`, `@modelcontextprotocol/sdk` stateless Streamable HTTP transport). Personal MCP keys are created/revoked in the UI "MCP keys" modal (`/api/mcp-keys`); keys are stored hashed (sha256), shown once, act as the owning user and respect existing RBAC/audience rules.
+- Import Context (project creation/naming, ADO Epic/story import, Additional files) stays UI-only; MCP only reads project context via `list_projects`.
+- MCP tools cover **Create** (`generate_questionnaire_draft`, `create_questionnaire`, `update_questionnaire`, rollback/checkpoint/project-move/archive tools, publish requires `confirmPublish: true`) and **Questionnaires** (`list_questionnaires`, `get_questionnaire`, `get_questionnaire_summary` with Signal Brief, `generate_ai_bias_insights`, `get_responses`, `get_history`). SME keys are role-scoped to read-only questionnaire tools.
+- **Rule:** any future change to the Create section (fields, validation, audience rules, publish/review flow, rollback/checkpoints) must be implemented in BOTH the UI and the MCP tools.
+
 ## Both
 
 - Indent/formatting as prescribed by each folder's formatter above.

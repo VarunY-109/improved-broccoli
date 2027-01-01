@@ -17,12 +17,14 @@ import type {
   StoryDesign,
   PublicUser,
   ProfileInput,
+  McpKeyMetadata,
+  AiBiasInsights,
   Role,
 } from '../types'
 
 import { localDayKey } from './day'
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000'
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000'
 export const TOKEN_STORAGE_KEY = 'expert-signal-token'
 
 export function getStoredToken(): string | null {
@@ -143,6 +145,29 @@ export async function fetchAssessments(): Promise<Assessment[]> {
   return data.assessments
 }
 
+export async function fetchMcpKeys(): Promise<McpKeyMetadata[]> {
+  const data = await request<{ keys: McpKeyMetadata[] }>('/api/mcp-keys')
+  return data.keys
+}
+
+export async function createMcpKey(
+  name: string,
+): Promise<{ key: string; metadata: McpKeyMetadata }> {
+  return request('/api/mcp-keys', { method: 'POST', body: JSON.stringify({ name }) })
+}
+
+export async function revokeMcpKey(id: string): Promise<void> {
+  await request('/api/mcp-keys/' + encodeURIComponent(id), { method: 'DELETE' })
+}
+
+export async function generateAiBiasInsights(id: string): Promise<AiBiasInsights> {
+  const data = await request<{ aiInsights: AiBiasInsights }>(
+    '/api/assessments/' + id + '/ai-insights',
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  return data.aiInsights
+}
+
 export async function fetchArchivedAssessments(): Promise<Assessment[]> {
   const data = await request<{ assessments: Assessment[] }>('/api/assessments/archived')
   return data.assessments
@@ -160,10 +185,7 @@ export async function restoreAssessment(id: string): Promise<Assessment> {
   return data.assessment
 }
 
-export async function moveAssessmentProject(
-  id: string,
-  projectId: string,
-): Promise<Assessment> {
+export async function moveAssessmentProject(id: string, projectId: string): Promise<Assessment> {
   const data = await request<{ assessment: Assessment }>('/api/assessments/' + id + '/project', {
     method: 'PATCH',
     body: JSON.stringify({ projectId }),
@@ -204,17 +226,17 @@ export async function createAssessmentCheckpoint(
   id: string,
   label?: string,
 ): Promise<AssessmentVersion> {
-  const data = await request<{ version: AssessmentVersion }>('/api/assessments/' + id + '/versions', {
-    method: 'POST',
-    body: JSON.stringify(label ? { label } : {}),
-  })
+  const data = await request<{ version: AssessmentVersion }>(
+    '/api/assessments/' + id + '/versions',
+    {
+      method: 'POST',
+      body: JSON.stringify(label ? { label } : {}),
+    },
+  )
   return data.version
 }
 
-export async function restoreAssessmentVersion(
-  id: string,
-  versionId: string,
-): Promise<Assessment> {
+export async function restoreAssessmentVersion(id: string, versionId: string): Promise<Assessment> {
   const data = await request<{ assessment: Assessment }>(
     '/api/assessments/' + id + '/versions/' + versionId + '/restore',
     { method: 'POST', body: JSON.stringify({}) },

@@ -1,4 +1,5 @@
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
+import KeyIcon from '@mui/icons-material/Key'
 import Person2OutlinedIcon from '@mui/icons-material/Person2Outlined'
 import LogoutIcon from '@mui/icons-material/Logout'
 import {
@@ -25,6 +26,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useThemeMode } from '../context/ThemeModeContext'
 import { colors, fonts } from '../theme'
+import { McpKeysDialog } from './McpKeysDialog'
 import { ThemeModeToggle } from './ThemeModeToggle'
 import { MonoLabel, SignalMark } from './ui'
 
@@ -43,6 +45,7 @@ export function AppHeader() {
   const navigate = useNavigate()
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null)
   const [aboutOpen, setAboutOpen] = useState(false)
+  const [mcpOpen, setMcpOpen] = useState(false)
 
   if (!user) return null
 
@@ -167,6 +170,15 @@ export function AppHeader() {
                 {user.title}
               </Typography>
             </Stack>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<KeyIcon sx={{ fontSize: 16 }} />}
+              onClick={() => setMcpOpen(true)}
+              sx={{ minHeight: 32, px: 1.25, whiteSpace: 'nowrap' }}
+            >
+              MCP keys
+            </Button>
             <ThemeModeToggle />
             <IconButton
               aria-label="Log out"
@@ -352,6 +364,7 @@ export function AppHeader() {
           <Button onClick={() => setAboutOpen(false)}>Close</Button>
         </DialogActions>
       </Dialog>
+      <McpKeysDialog open={mcpOpen} onClose={() => setMcpOpen(false)} />
     </>
   )
 }

@@ -169,3 +169,65 @@ export async function generateQuestionnaireDraft(
     model: result.model,
   }
 }
+
+const biasInsightsSchema = z.object({
+  headline: z.string().trim().min(3).max(300),
+  biasSignals: z
+    .array(
+      z.object({
+        title: z.string().trim().min(2).max(160),
+        detail: z.string().trim().min(5).max(1200),
+        severity: z.enum(['low', 'medium', 'high']),
+      }),
+    )
+    .max(8)
+    .default([]),
+  segmentPatterns: z
+    .array(
+      z.object({
+        segment: z.string().trim().min(1).max(160),
+        observation: z.string().trim().min(3).max(800),
+      }),
+    )
+    .max(10)
+    .default([]),
+  recommendations: z.array(z.string().trim().min(3).max(500)).max(8).default([]),
+})
+
+export async function generateBiasInsights(
+  summary: unknown,
+  signalBrief: unknown,
+): Promise<{
+  headline: string
+  biasSignals: { title: string; detail: string; severity: 'low' | 'medium' | 'high' }[]
+  segmentPatterns: { segment: string; observation: string }[]
+  recommendations: string[]
+  model: string
+}> {
+  const prompt = [
+    'You analyse survey responses from subject matter experts for potential bias and misleading signals.',
+    'Look for: small or missing segment samples, seniority/role anchoring, AI-familiarity skew, leading or double-barrelled questions, consensus masking outliers, selection bias, and gaps between experience/domain/region segments.',
+    'Be specific and cite question numbers/segments from the data. Do not invent numbers.',
+    'Respond with ONLY a JSON object, no markdown fences, in exactly this shape:',
+    '{"headline":"<one-sentence read-out>","biasSignals":[{"title":"...","detail":"...","severity":"low|medium|high"}],"segmentPatterns":[{"segment":"...","observation":"..."}],"recommendations":["..."]}',
+    '',
+    'Assessment summary JSON:',
+    JSON.stringify(summary).slice(0, 24000),
+    '',
+    'Deterministic signal brief JSON:',
+    JSON.stringify(signalBrief).slice(0, 6000),
+  ].join('\n')
+  const result = await callOpenRouter(
+    [
+      { role: 'system', content: 'You return only valid JSON matching the requested shape.' },
+      { role: 'user', content: prompt },
+    ],
+    2500,
+    0.2,
+  )
+  const parsed = biasInsightsSchema.safeParse(extractJsonObject(result.reply))
+  if (!parsed.success) {
+    throw new HttpError(502, 'AI returned invalid bias insights. Please try again.')
+  }
+  return { ...parsed.data, model: result.model }
+}

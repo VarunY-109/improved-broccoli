@@ -65,7 +65,9 @@ export async function initDatabase(): Promise<void> {
       md_file_name TEXT,
       md_title TEXT,
       audience_json TEXT,
-      deleted_at TEXT
+      deleted_at TEXT,
+      ai_insights_json TEXT,
+      ai_insights_at TEXT
     );
     CREATE TABLE IF NOT EXISTS questions (
       id TEXT PRIMARY KEY,
@@ -134,6 +136,18 @@ export async function initDatabase(): Promise<void> {
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS project_name TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS audience_json TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS deleted_at TEXT;
+    CREATE TABLE IF NOT EXISTS mcp_keys (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      key_prefix TEXT NOT NULL,
+      key_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT
+    );
+    ALTER TABLE assessments ADD COLUMN IF NOT EXISTS ai_insights_json TEXT;
+    ALTER TABLE assessments ADD COLUMN IF NOT EXISTS ai_insights_at TEXT;
+    CREATE INDEX IF NOT EXISTS idx_mcp_keys_user ON mcp_keys (user_id, created_at DESC);
     CREATE TABLE IF NOT EXISTS assessment_versions (
       id TEXT PRIMARY KEY,
       assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,

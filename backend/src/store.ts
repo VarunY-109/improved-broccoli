@@ -15,6 +15,8 @@ import type {
   Project,
   ProjectFile,
   AssessmentVersion,
+  McpKeyMetadata,
+  AiBiasInsights,
   PublicUser,
   Question,
   QuestionType,
@@ -596,10 +598,7 @@ export async function updateAssessmentAudience(
   ])
 }
 
-export async function updateAssessmentStatus(
-  id: string,
-  status: AssessmentStatus,
-): Promise<void> {
+export async function updateAssessmentStatus(id: string, status: AssessmentStatus): Promise<void> {
   await pool.query('UPDATE assessments SET status = $2 WHERE id = $1', [id, status])
 }
 
@@ -653,9 +652,7 @@ interface AssessmentSnapshot {
   }[]
 }
 
-export async function listAssessmentVersions(
-  assessmentId: string,
-): Promise<AssessmentVersion[]> {
+export async function listAssessmentVersions(assessmentId: string): Promise<AssessmentVersion[]> {
   const { rows } = await pool.query<VersionRow>(
     'SELECT * FROM assessment_versions WHERE assessment_id = $1 ORDER BY version_number DESC',
     [assessmentId],
@@ -1782,4 +1779,142 @@ export async function touchEpicRefresh(userId: string, epicId: string): Promise<
     [now, userId, epicId],
   )
   return now
+}
+
+// ---------- MCP personal keys ----------
+
+function hashMcpKey(rawKey: string): string {
+  return crypto.createHash('sha256').update(rawKey).digest('hex')
+}
+
+interface McpKeyRow {
+  id: string
+  user_id: string
+  name: string
+  key_prefix: string
+  key_hash: string
+  created_at: string
+  last_used_at: string | null
+}
+
+function toMcpKeyMetadata(row: McpKeyRow): McpKeyMetadata {
+  return {
+    id: row.id,
+    name: row.name,
+    keyPrefix: row.key_prefix,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+  }
+}
+
+export async function createMcpKey(
+  userId: string,
+  name: string,
+): Promise<{ key: string; metadata: McpKeyMetadata }> {
+  const rawKey = 'esmcp_' + crypto.randomBytes(24).toString('base64url')
+  const id = crypto.randomUUID()
+  const createdAt = new Date().toISOString()
+  const prefix = rawKey.slice(0, 12)
+  const { rows } = await pool.query<McpKeyRow>(
+    `INSERT INTO mcp_keys (id, user_id, name, key_prefix, key_hash, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+    [id, userId, name, prefix, hashMcpKey(rawKey), createdAt],
+  )
+  return { key: rawKey, metadata: toMcpKeyMetadata(rows[0]) }
+}
+
+export async function listMcpKeysForUser(userId: string): Promise<McpKeyMetadata[]> {
+  const { rows } = await pool.query<McpKeyRow>(
+    'SELECT * FROM mcp_keys WHERE user_id = $1 ORDER BY created_at DESC',
+    [userId],
+  )
+  return rows.map(toMcpKeyMetadata)
+}
+
+export async function revokeMcpKey(userId: string, keyId: string): Promise<boolean> {
+  const result = await pool.query('DELETE FROM mcp_keys WHERE id = $1 AND user_id = $2', [
+    keyId,
+    userId,
+  ])
+  return (result.rowCount ?? 0) > 0
+}
+
+export async function findUserByMcpKey(rawKey: string): Promise<StoredUser | undefined> {
+  const hash = hashMcpKey(rawKey)
+  const { rows } = await pool.query<{ user_id: string }>(
+    'SELECT user_id FROM mcp_keys WHERE key_hash = $1',
+    [hash],
+  )
+  const userId = rows[0]?.user_id
+  if (!userId) return undefined
+  await pool.query('UPDATE mcp_keys SET last_used_at = $2 WHERE key_hash = $1', [
+    hash,
+    new Date().toISOString(),
+  ])
+  return findUserById(userId)
+}
+
+// ---------- AI bias insights storage ----------
+
+export async function getAssessmentAiInsights(
+  assessmentId: string,
+): Promise<AiBiasInsights | null> {
+  const { rows } = await pool.query<{ ai_insights_json: string | null }>(
+    'SELECT ai_insights_json FROM assessments WHERE id = $1',
+    [assessmentId],
+  )
+  const raw = rows[0]?.ai_insights_json
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as AiBiasInsights
+  } catch {
+    return null
+  }
+}
+
+export async function setAssessmentAiInsights(
+  assessmentId: string,
+  insights: AiBiasInsights,
+): Promise<void> {
+  await pool.query(
+    'UPDATE assessments SET ai_insights_json = $2, ai_insights_at = $3 WHERE id = $1',
+    [assessmentId, JSON.stringify(insights), insights.generatedAt],
+  )
+}
+
+// ---------- Full questionnaire edit (checkpointed by caller) ----------
+
+export interface UpdateAssessmentDetailsInput {
+  title: string
+  description: string
+  audience: AudienceRule | null
+  questions: CreateQuestionInput[]
+}
+
+export async function updateAssessmentDetails(
+  id: string,
+  input: UpdateAssessmentDetailsInput,
+): Promise<Assessment | undefined> {
+  await withTransaction(async (client) => {
+    await client.query(
+      'UPDATE assessments SET title = $2, description = $3, audience_json = $4 WHERE id = $1',
+      [id, input.title, input.description, audienceJson(input.audience)],
+    )
+    await client.query('DELETE FROM questions WHERE assessment_id = $1', [id])
+    for (const [index, question] of input.questions.entries()) {
+      await client.query(
+        'INSERT INTO questions (id, assessment_id, type, text, options_json, audience_json, sort_order) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [
+          crypto.randomUUID(),
+          id,
+          question.type,
+          question.text,
+          JSON.stringify(question.type === 'mcq' ? (question.options ?? []) : []),
+          audienceJson(question.audience),
+          index,
+        ],
+      )
+    }
+  })
+  return getAssessmentById(id)
 }

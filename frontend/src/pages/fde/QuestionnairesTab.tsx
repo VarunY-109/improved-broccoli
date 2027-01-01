@@ -14,7 +14,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { EmptyState, Metric, MonoLabel, Panel, Stamp } from '../../components/ui'
 import { deriveSignalBrief, verdictLabel } from '../../lib/analysis'
 import {
@@ -22,6 +22,7 @@ import {
   createAssessmentCheckpoint,
   fetchArchivedAssessments,
   fetchAssessmentVersions,
+  generateAiBiasInsights,
   moveAssessmentProject,
   restoreAssessment,
   restoreAssessmentVersion,
@@ -37,6 +38,7 @@ import {
 import type { SignalVerdict } from '../../lib/analysis'
 import { colors, fonts } from '../../theme'
 import type {
+  AiBiasInsights,
   Assessment,
   AssessmentSummary,
   AssessmentVersion,
@@ -77,6 +79,30 @@ export function QuestionnairesTab({
   const [segmentView, setSegmentView] = useState<SegmentView>('overall')
   const [notice, setNotice] = useState('')
   const [actionError, setActionError] = useState('')
+  const [aiInsights, setAiInsights] = useState<AiBiasInsights | null>(null)
+  const [aiInsightsError, setAiInsightsError] = useState('')
+  const [isGeneratingInsights, setIsGeneratingInsights] = useState(false)
+
+  useEffect(() => {
+    setAiInsights(summary?.aiInsights ?? null)
+    setAiInsightsError('')
+  }, [summary?.assessment.id, summary?.aiInsights])
+
+  async function handleGenerateAiInsights() {
+    if (!summary) return
+    setIsGeneratingInsights(true)
+    setAiInsightsError('')
+    try {
+      const result = await generateAiBiasInsights(summary.assessment.id)
+      setAiInsights(result)
+    } catch (insightsError) {
+      setAiInsightsError(
+        insightsError instanceof Error ? insightsError.message : 'Could not generate AI insights',
+      )
+    } finally {
+      setIsGeneratingInsights(false)
+    }
+  }
 
   const [historyOpen, setHistoryOpen] = useState(false)
   const [versions, setVersions] = useState<AssessmentVersion[]>([])
@@ -747,6 +773,147 @@ export function QuestionnairesTab({
 
               <Box sx={{ px: { xs: 2.25, md: 3 }, pt: 2.5 }}>
                 <SignalBrief summary={summary} />
+              </Box>
+
+              <Box sx={{ px: { xs: 2.25, md: 3 }, pt: 2.5 }}>
+                <Box
+                  sx={{
+                    border: '1px solid ' + colors.border,
+                    borderLeft: '3px solid ' + colors.brand,
+                    bgcolor: colors.surface,
+                    p: 2,
+                  }}
+                >
+                  <Stack
+                    direction="row"
+                    sx={{
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 1.5,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <Box>
+                      <MonoLabel
+                        sx={{ fontSize: 9.5, letterSpacing: '0.12em', color: colors.brand }}
+                      >
+                        AI bias insights
+                      </MonoLabel>
+                      <Typography sx={{ mt: 0.35, fontSize: 12, color: 'text.secondary' }}>
+                        Where the sample, question framing or segments may be skewing the read-out.
+                      </Typography>
+                    </Box>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      disabled={isGeneratingInsights || summary.totalSubmissions === 0}
+                      onClick={() => void handleGenerateAiInsights()}
+                    >
+                      {isGeneratingInsights
+                        ? 'Analysing…'
+                        : aiInsights
+                          ? 'Regenerate insights'
+                          : 'Generate AI bias insights'}
+                    </Button>
+                  </Stack>
+                  {aiInsightsError ? (
+                    <Alert severity="error" sx={{ mt: 1.5 }}>
+                      {aiInsightsError}
+                    </Alert>
+                  ) : null}
+                  {aiInsights ? (
+                    <Box sx={{ mt: 1.75 }}>
+                      <Typography
+                        sx={{
+                          fontFamily: fonts.display,
+                          fontSize: 18,
+                          fontWeight: 600,
+                          lineHeight: 1.35,
+                          color: colors.ink,
+                        }}
+                      >
+                        {aiInsights.headline}
+                      </Typography>
+                      <Stack spacing={1} sx={{ mt: 1.5 }}>
+                        {aiInsights.biasSignals.map((signal, index) => (
+                          <Box
+                            key={index}
+                            sx={{
+                              border: '1px solid ' + colors.borderSoft,
+                              bgcolor: colors.surfaceSubtle,
+                              px: 1.5,
+                              py: 1,
+                            }}
+                          >
+                            <Stack
+                              direction="row"
+                              spacing={1}
+                              sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}
+                            >
+                              <Stamp
+                                label={signal.severity}
+                                color={
+                                  signal.severity === 'high'
+                                    ? 'error.main'
+                                    : signal.severity === 'medium'
+                                      ? 'warning.main'
+                                      : 'text.secondary'
+                                }
+                              />
+                              <Typography sx={{ fontSize: 13, fontWeight: 600, color: colors.ink }}>
+                                {signal.title}
+                              </Typography>
+                            </Stack>
+                            <Typography
+                              sx={{
+                                mt: 0.5,
+                                fontSize: 12.5,
+                                lineHeight: 1.6,
+                                color: 'text.secondary',
+                              }}
+                            >
+                              {signal.detail}
+                            </Typography>
+                          </Box>
+                        ))}
+                      </Stack>
+                      {aiInsights.segmentPatterns.length > 0 ? (
+                        <Box sx={{ mt: 1.5 }}>
+                          <MonoLabel sx={{ fontSize: 9 }}>Segment patterns</MonoLabel>
+                          <Stack spacing={0.5} sx={{ mt: 0.75 }}>
+                            {aiInsights.segmentPatterns.map((pattern, index) => (
+                              <Typography
+                                key={index}
+                                sx={{ fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}
+                              >
+                                <strong>{pattern.segment}:</strong> {pattern.observation}
+                              </Typography>
+                            ))}
+                          </Stack>
+                        </Box>
+                      ) : null}
+                      {aiInsights.recommendations.length > 0 ? (
+                        <Box sx={{ mt: 1.5 }}>
+                          <MonoLabel sx={{ fontSize: 9 }}>Recommendations</MonoLabel>
+                          <Box component="ul" sx={{ mt: 0.5, pl: 2.25, m: 0 }}>
+                            {aiInsights.recommendations.map((item, index) => (
+                              <Typography
+                                component="li"
+                                key={index}
+                                sx={{ fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}
+                              >
+                                {item}
+                              </Typography>
+                            ))}
+                          </Box>
+                        </Box>
+                      ) : null}
+                      <MonoLabel sx={{ display: 'block', mt: 1.5, fontSize: 8.5 }}>
+                        {aiInsights.model} · {new Date(aiInsights.generatedAt).toLocaleString()}
+                      </MonoLabel>
+                    </Box>
+                  ) : null}
+                </Box>
               </Box>
 
               <Box

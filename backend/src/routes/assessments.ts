@@ -1,7 +1,9 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { requireAuth, requireRole } from '../auth'
+import { generateBiasInsights } from '../ai'
 import { HttpError } from '../errors'
+import { buildAssessmentSummary, deriveSignalBrief } from '../report'
 import {
   PROFILE_DOMAINS,
   PROFILE_FUNCTIONS,
@@ -19,7 +21,9 @@ import {
   createAssessmentVersion,
   createSubmission,
   findUserById,
+  getAssessmentAiInsights,
   listArchivedAssessmentsForUser,
+  setAssessmentAiInsights,
   listAssessmentVersions,
   purgeExpiredArchivedAssessments,
   restoreAssessment,
@@ -146,8 +150,7 @@ async function accessibleProject(projectId: string, user: PublicUser): Promise<P
   const project = await getProjectById(projectId)
   const creator = project ? await creatorOf({ createdBy: project.createdBy }) : null
   const accessible =
-    project &&
-    (project.createdBy === user.id || (creator ? fdesShareTeam(user, creator) : false))
+    project && (project.createdBy === user.id || (creator ? fdesShareTeam(user, creator) : false))
   if (!accessible || !project) {
     throw new HttpError(400, 'Project not found or not accessible')
   }
@@ -531,6 +534,7 @@ assessmentsRouter.get('/:id/summary', requireRole('fde'), async (req, res, next)
         aiToolExperience: submission.aiToolExperience,
         submittedAt: submission.submittedAt,
       })),
+      aiInsights: await getAssessmentAiInsights(assessment.id),
     })
   } catch (error) {
     next(error)
@@ -654,19 +658,40 @@ assessmentsRouter.post('/:id/versions', requireRole('fde'), async (req, res, nex
   }
 })
 
-assessmentsRouter.post('/:id/versions/:versionId/restore', requireRole('fde'), async (req, res, next) => {
+assessmentsRouter.post(
+  '/:id/versions/:versionId/restore',
+  requireRole('fde'),
+  async (req, res, next) => {
+    try {
+      const assessment = await getAssessmentById(req.params.id)
+      if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
+        throw new HttpError(404, 'Assessment not found')
+      }
+      const submissions = await countSubmissions(assessment.id)
+      await createAssessmentVersion(assessment.id, 'Before version restore', req.user!.id)
+      const restored = await restoreAssessmentVersion(assessment.id, req.params.versionId, {
+        allowProjectMove: submissions === 0,
+      })
+      if (!restored) throw new HttpError(404, 'Version not found')
+      res.json({ assessment: restored })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+assessmentsRouter.post('/:id/ai-insights', requireRole('fde'), async (req, res, next) => {
   try {
     const assessment = await getAssessmentById(req.params.id)
     if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
       throw new HttpError(404, 'Assessment not found')
     }
-    const submissions = await countSubmissions(assessment.id)
-    await createAssessmentVersion(assessment.id, 'Before version restore', req.user!.id)
-    const restored = await restoreAssessmentVersion(assessment.id, req.params.versionId, {
-      allowProjectMove: submissions === 0,
-    })
-    if (!restored) throw new HttpError(404, 'Version not found')
-    res.json({ assessment: restored })
+    const summary = await buildAssessmentSummary(assessment)
+    const brief = deriveSignalBrief(summary)
+    const generated = await generateBiasInsights(summary, brief)
+    const insights = { ...generated, generatedAt: new Date().toISOString() }
+    await setAssessmentAiInsights(assessment.id, insights)
+    res.json({ aiInsights: insights })
   } catch (error) {
     next(error)
   }

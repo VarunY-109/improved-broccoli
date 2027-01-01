@@ -65,6 +65,29 @@ export interface ProjectFile {
   createdAt: string
 }
 
+export interface McpKeyMetadata {
+  id: string
+  name: string
+  keyPrefix: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+export interface AiBiasSignal {
+  title: string
+  detail: string
+  severity: 'low' | 'medium' | 'high'
+}
+
+export interface AiBiasInsights {
+  headline: string
+  biasSignals: AiBiasSignal[]
+  segmentPatterns: { segment: string; observation: string }[]
+  recommendations: string[]
+  model: string
+  generatedAt: string
+}
+
 export interface AssessmentVersion {
   id: string
   assessmentId: string
@@ -174,6 +197,7 @@ export interface AssessmentSummary {
     aiToolExperience: AiToolExperience
     submittedAt: string
   }[]
+  aiInsights: AiBiasInsights | null
 }
 
 export type AdoWorkItemType = 'Epic' | 'Feature' | 'User Story'
