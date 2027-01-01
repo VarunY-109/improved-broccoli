@@ -62,9 +62,6 @@ export async function initDatabase(): Promise<void> {
       ado_story_id TEXT,
       ado_story_title TEXT,
       ado_source TEXT,
-      teams_meeting_id TEXT,
-      teams_meeting_title TEXT,
-      teams_source TEXT,
       md_file_name TEXT,
       md_title TEXT,
       audience_json TEXT

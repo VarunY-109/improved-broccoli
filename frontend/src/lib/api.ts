@@ -10,10 +10,8 @@ import type {
   GeneratedQuestionnaireDraft,
   VoiceSessionDetailResponse,
   VoiceSessionSummary,
-  MeetingInsights,
   Project,
   ProjectFile,
-  TeamsMeeting,
   StoryDesign,
   PublicUser,
   ProfileInput,
@@ -318,30 +316,4 @@ export async function renameVoiceSession(id: string, title: string): Promise<voi
 
 export async function deleteVoiceSession(id: string): Promise<void> {
   await request('/api/voice/sessions/' + encodeURIComponent(id), { method: 'DELETE' })
-}
-
-export async function fetchTeamsMeetings(): Promise<{
-  source: 'demo' | 'graph'
-  meetings: TeamsMeeting[]
-}> {
-  return request('/api/teams/meetings')
-}
-
-export async function fetchMeetingInsights(id: string): Promise<MeetingInsights> {
-  const data = await request<{ insights: MeetingInsights }>(
-    '/api/teams/meetings/' + encodeURIComponent(id) + '/insights',
-  )
-  return data.insights
-}
-
-export async function generateQuestionnaireFromMeeting(id: string): Promise<{
-  draft: GeneratedQuestionnaireDraft
-  model: string
-  meeting: { id: string; title: string; source: 'demo' | 'graph' }
-  notesUsed: number
-}> {
-  return request('/api/teams/meetings/' + encodeURIComponent(id) + '/generate-questionnaire', {
-    method: 'POST',
-    body: JSON.stringify({}),
-  })
 }

@@ -7,10 +7,10 @@ disagreement by experience.
 ## What it does
 
 - **FDE dashboard** — create questionnaires from scratch, from an Azure DevOps story, or from a
-  Microsoft Teams meeting summary; publish assessments; compare SME perspectives.
+  Markdown files; publish assessments; compare SME perspectives.
 - **SME dashboard** — answer published assessments with typed forms or the optional Gemini Live
   voice interview; save drafts before submitting.
-- **AI assistance** — OpenRouter generates questionnaire drafts and summarizes ADO/Teams context
+- **AI assistance** — OpenRouter generates questionnaire drafts from ADO/Markdown context
   server-side.
 - **Voice mode** — browser ↔ backend WebSocket bridge ↔ Gemini Live, with server-validated tool
   calls that record only confirmed answers.
@@ -19,7 +19,7 @@ disagreement by experience.
 
 | Role | Capabilities |
 |---|---|
-| **FDE** | Create/publish assessments, generate questionnaires with AI, pull ADO/Teams context, view summaries |
+| **FDE** | Create/publish assessments, generate questionnaires with AI, pull ADO/Markdown context, view summaries |
 | **SME** | View published assessments, answer via form or voice, save drafts, submit responses |
 
 ## Service catalog metadata
@@ -29,7 +29,6 @@ disagreement by experience.
 - **Provided API:** `expertsignal-api` (OpenAPI 3.0) — see the API page in Backstage or
   `catalog/openapi.yaml`
 - **Dependencies:** PostgreSQL, Redis, OpenRouter, Google Gemini Live, Azure DevOps,
-  Microsoft Teams
 
 ## Repository layout
 

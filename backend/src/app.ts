@@ -11,7 +11,6 @@ import { projectsRouter } from './routes/projects'
 import { adoRouter } from './routes/ado'
 import { assessmentsRouter } from './routes/assessments'
 import { authRouter } from './routes/auth'
-import { teamsRouter } from './routes/teams'
 import { voiceRouter } from './routes/voice'
 import { pingSharedState } from './sharedState'
 import type { NextFunction, Request, Response } from 'express'
@@ -61,7 +60,6 @@ export function createApp() {
   app.use('/api/projects', projectsRouter)
   app.use('/api/ai', aiRouter)
   app.use('/api/ado', adoRouter)
-  app.use('/api/teams', teamsRouter)
   app.use('/api/voice', voiceRouter)
 
   app.use((_req, res) => {

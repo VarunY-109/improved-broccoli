@@ -75,9 +75,6 @@ export interface Assessment {
   adoStoryId: string | null
   adoStoryTitle: string | null
   adoSource: string | null
-  teamsMeetingId: string | null
-  teamsMeetingTitle: string | null
-  teamsSource: string | null
   mdFileName: string | null
   mdTitle: string | null
   audience: AudienceRule | null

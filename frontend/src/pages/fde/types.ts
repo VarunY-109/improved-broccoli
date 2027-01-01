@@ -6,12 +6,6 @@ export interface AttachedStory {
   source: 'demo' | 'ado'
 }
 
-export interface AttachedMeeting {
-  id: string
-  title: string
-  source: 'demo' | 'graph'
-}
-
 export interface AttachedMarkdown {
   fileName: string
   title: string

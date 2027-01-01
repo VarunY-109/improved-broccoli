@@ -34,7 +34,7 @@ import type {
   QuestionDraft,
 } from '../../types'
 import { AudiencePicker } from './AudiencePicker'
-import type { AttachedMarkdown, AttachedMeeting, AttachedStory } from './types'
+import type { AttachedMarkdown, AttachedStory } from './types'
 
 export interface CreateFormState {
   title: string
@@ -45,7 +45,6 @@ export interface CreateFormState {
   missionReady: boolean
   checklist: { label: string; detail: string; done: boolean }[]
   attachedStory: AttachedStory | null
-  attachedMeeting: AttachedMeeting | null
   attachedMarkdown: AttachedMarkdown | null
   project: Project | null
   audience: AudienceRule
@@ -115,9 +114,7 @@ export function CreateQuestionnaireTab({
     onSubmit()
   }
 
-  const hasSource = Boolean(
-    form.project || form.attachedStory || form.attachedMeeting || form.attachedMarkdown,
-  )
+  const hasSource = Boolean(form.project || form.attachedStory || form.attachedMarkdown)
 
   return (
     <Box
@@ -446,9 +443,6 @@ export function CreateQuestionnaireTab({
                   label={'Story #' + form.attachedStory.id + ' attached'}
                   color="success.main"
                 />
-              ) : null}
-              {form.attachedMeeting ? (
-                <Stamp label="Teams meeting attached" color="success.main" />
               ) : null}
               {form.attachedMarkdown ? (
                 <Stamp

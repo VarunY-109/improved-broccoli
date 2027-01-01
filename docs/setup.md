@@ -62,4 +62,3 @@ Replace the demo accounts and secrets before any real deployment.
 | `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | OpenRouter AI generation |
 | `GEMINI_API_KEY` | Optional Gemini Live voice mode |
 | `ADO_*` | Azure DevOps org/project/PAT |
-| `MS_GRAPH_*`, `TEAMS_ORGANIZER_USER_ID` | Microsoft Graph / Teams insights |

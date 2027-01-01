@@ -13,7 +13,6 @@ and is registered in Backstage as `api:default/expertsignal-api`.
 | `/api/assessments` | Create/list/get assessments, submit responses, drafts, summaries |
 | `/api/ai` | OpenRouter connectivity check and questionnaire generation |
 | `/api/ado` | Azure DevOps hierarchy, story design packets, questionnaire generation |
-| `/api/teams` | Teams meetings, AI insights, questionnaire generation |
 | `/api/voice` | Create/end/list voice sessions and the live WebSocket bridge |
 
 ## Common status codes

@@ -29,7 +29,7 @@ import type {
 import { CreateQuestionnaireTab } from './fde/CreateQuestionnaireTab'
 import { ImportContextTab } from './fde/ImportContextTab'
 import { QuestionnairesTab } from './fde/QuestionnairesTab'
-import type { AttachedMarkdown, AttachedMeeting, AttachedStory, FdeTab } from './fde/types'
+import type { AttachedMarkdown, AttachedStory, FdeTab } from './fde/types'
 
 const emptyQuestion: QuestionDraft = { type: 'statement', text: '', optionsText: '' }
 
@@ -55,7 +55,6 @@ export function FdeDashboard() {
   const [isGeneratingAi, setIsGeneratingAi] = useState(false)
   const [generateError, setGenerateError] = useState('')
   const [generateSuccess, setGenerateSuccess] = useState('')
-  const [attachedMeeting, setAttachedMeeting] = useState<AttachedMeeting | null>(null)
   const [attachedStory, setAttachedStory] = useState<AttachedStory | null>(null)
   const [attachedMarkdown, setAttachedMarkdown] = useState<AttachedMarkdown | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
@@ -169,13 +168,6 @@ export function FdeDashboard() {
               adoSource: attachedStory.source,
             }
           : {}),
-        ...(attachedMeeting
-          ? {
-              teamsMeetingId: attachedMeeting.id,
-              teamsMeetingTitle: attachedMeeting.title,
-              teamsSource: attachedMeeting.source,
-            }
-          : {}),
         ...(attachedMarkdown
           ? {
               mdFileName: attachedMarkdown.fileName,
@@ -205,7 +197,6 @@ export function FdeDashboard() {
       setProcessTitle('')
       setProcessContext('')
       setAttachedStory(null)
-      setAttachedMeeting(null)
       setAttachedMarkdown(null)
       setAudience(emptyAudience())
       setGenerateError('')
@@ -268,7 +259,6 @@ export function FdeDashboard() {
   }) {
     applyDraft(result.draft)
     setAttachedStory(result.story)
-    setAttachedMeeting(null)
     setAttachedMarkdown(null)
     setGenerateError('')
     setGenerateSuccess(
@@ -280,31 +270,6 @@ export function FdeDashboard() {
         result.attachmentsUsed.length +
         ' attachment' +
         (result.attachmentsUsed.length === 1 ? '' : 's') +
-        '). Review it, then publish.',
-    )
-    selectTab('create')
-  }
-
-  function handleMeetingDraft(result: {
-    draft: GeneratedQuestionnaireDraft
-    meeting: AttachedMeeting
-    model: string
-    notesUsed: number
-  }) {
-    applyDraft(result.draft)
-    setAttachedMeeting(result.meeting)
-    setAttachedStory(null)
-    setAttachedMarkdown(null)
-    setGenerateError('')
-    setGenerateSuccess(
-      'Draft from Teams meeting "' +
-        result.meeting.title +
-        '" loaded (' +
-        result.model +
-        ', ' +
-        result.notesUsed +
-        ' note' +
-        (result.notesUsed === 1 ? '' : 's') +
         '). Review it, then publish.',
     )
     selectTab('create')
@@ -330,7 +295,6 @@ export function FdeDashboard() {
     setActiveProjectId(project?.id ?? null)
     // Attached context belongs to the previously selected project root.
     setAttachedStory(null)
-    setAttachedMeeting(null)
     setAttachedMarkdown(null)
   }
 
@@ -344,7 +308,6 @@ export function FdeDashboard() {
     applyDraft(result.draft)
     setAttachedMarkdown(result.markdown)
     setAttachedStory(null)
-    setAttachedMeeting(null)
     setGenerateError('')
     setGenerateSuccess(
       'Draft from Markdown file "' +
@@ -484,7 +447,6 @@ export function FdeDashboard() {
               missionReady,
               checklist: launchChecklist,
               attachedStory,
-              attachedMeeting,
               attachedMarkdown,
               project: activeProject,
               audience,
@@ -531,7 +493,6 @@ export function FdeDashboard() {
         >
           <ImportContextTab
             attachedStory={attachedStory}
-            attachedMeeting={attachedMeeting}
             attachedMarkdown={attachedMarkdown}
             projects={projects}
             activeProject={activeProject}
@@ -539,7 +500,6 @@ export function FdeDashboard() {
             onCreateProject={handleCreateProject}
             onPersistProjectEpic={handlePersistProjectEpic}
             onStoryDraft={handleStoryDraft}
-            onMeetingDraft={handleMeetingDraft}
             onMarkdownDraft={handleMarkdownDraft}
           />
         </Box>

@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: |
     REST API for ExpertSignal (Improved Broccoli), a private expert interview workspace.
-    FDE users build and publish assessments from Azure DevOps stories or Teams meeting insights;
+    FDE users build and publish assessments from Azure DevOps stories or Markdown files;
     SME users answer via typed forms or the optional Gemini Live voice interview.
 servers:
   - url: http://localhost:4000
@@ -16,7 +16,6 @@ tags:
   - name: Assessments
   - name: AI
   - name: Azure DevOps
-  - name: Microsoft Teams
   - name: Voice
 paths:
   /api/auth/login:
@@ -231,39 +230,6 @@ paths:
       responses:
         '200':
           description: Generated questionnaire
-  /api/teams/meetings:
-    get:
-      tags: [Microsoft Teams]
-      summary: List meetings with AI insights
-      responses:
-        '200':
-          description: Meeting list
-  /api/teams/meetings/{id}/insights:
-    get:
-      tags: [Microsoft Teams]
-      summary: Fetch meeting AI insights (notes and action items only)
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Meeting insights
-  /api/teams/meetings/{id}/generate-questionnaire:
-    post:
-      tags: [Microsoft Teams]
-      summary: Generate a questionnaire from a Teams meeting summary (FDE only)
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Generated questionnaire
   /api/voice/sessions:
     get:
       tags: [Voice]
@@ -377,6 +343,4 @@ components:
                 items:
                   type: string
         adoStoryId:
-          type: string
-        teamsMeetingId:
           type: string

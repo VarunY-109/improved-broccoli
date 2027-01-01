@@ -82,10 +82,7 @@ export async function createProject(
   }
 }
 
-export async function setProjectEpic(
-  id: string,
-  epicId: string,
-): Promise<Project | undefined> {
+export async function setProjectEpic(id: string, epicId: string): Promise<Project | undefined> {
   const { rows } = await pool.query<ProjectRow>(
     'UPDATE projects SET ado_epic_id = $2 WHERE id = $1 RETURNING *',
     [id, epicId],
@@ -145,10 +142,10 @@ export async function createProjectFile(
 }
 
 export async function deleteProjectFile(projectId: string, fileId: string): Promise<boolean> {
-  const result = await pool.query(
-    'DELETE FROM project_files WHERE project_id = $1 AND id = $2',
-    [projectId, fileId],
-  )
+  const result = await pool.query('DELETE FROM project_files WHERE project_id = $1 AND id = $2', [
+    projectId,
+    fileId,
+  ])
   return (result.rowCount ?? 0) > 0
 }
 
@@ -176,9 +173,6 @@ interface AssessmentRow {
   ado_story_id: string | null
   ado_story_title: string | null
   ado_source: string | null
-  teams_meeting_id: string | null
-  teams_meeting_title: string | null
-  teams_source: string | null
   md_file_name: string | null
   md_title: string | null
   audience_json: string | null
@@ -210,9 +204,6 @@ export interface CreateAssessmentInput {
   adoStoryId?: string
   adoStoryTitle?: string
   adoSource?: 'demo' | 'ado'
-  teamsMeetingId?: string
-  teamsMeetingTitle?: string
-  teamsSource?: 'demo' | 'graph'
   mdFileName?: string
   mdTitle?: string
   projectId?: string
@@ -376,9 +367,6 @@ function toAssessment(row: AssessmentRow, questions: Question[]): Assessment {
     adoStoryId: row.ado_story_id,
     adoStoryTitle: row.ado_story_title,
     adoSource: row.ado_source,
-    teamsMeetingId: row.teams_meeting_id,
-    teamsMeetingTitle: row.teams_meeting_title,
-    teamsSource: row.teams_source,
     mdFileName: row.md_file_name ?? null,
     mdTitle: row.md_title ?? null,
     audience: parseAudience(row.audience_json),
@@ -485,9 +473,8 @@ export async function createAssessment(
       `INSERT INTO assessments
          (id, title, description, status, created_by, project_id, project_name, created_at,
           ado_story_id, ado_story_title, ado_source,
-          teams_meeting_id, teams_meeting_title, teams_source,
           md_file_name, md_title, audience_json)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
       [
         id,
         input.title,
@@ -500,9 +487,6 @@ export async function createAssessment(
         input.adoStoryId ?? null,
         input.adoStoryTitle ?? null,
         input.adoSource ?? null,
-        input.teamsMeetingId ?? null,
-        input.teamsMeetingTitle ?? null,
-        input.teamsSource ?? null,
         input.mdFileName ?? null,
         input.mdTitle ?? null,
         audienceJson(input.audience),

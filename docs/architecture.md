@@ -12,7 +12,6 @@ Express backend (TypeScript, Node.js)
    ├── OpenRouter (questionnaire generation + context summarization)
    ├── Google Gemini Live (optional SME voice interviews)
    ├── Azure DevOps REST API (work-item hierarchy, comments, attachments)
-   └── Microsoft Graph / Teams AI Insights (meeting notes + action items)
 ```
 
 ## Backend modules
@@ -24,9 +23,8 @@ Express backend (TypeScript, Node.js)
 | `src/db.ts` | Connection pool, idempotent schema creation, advisory-lock seeding |
 | `src/sharedState.ts` | Redis-backed shared state with bounded in-memory fallback |
 | `src/ado/` | Azure DevOps integration and demo-data provider; PDF/XLSX/PPTX/DOCX text extraction |
-| `src/teams/` | Microsoft Graph app-only auth and Teams meeting insights |
 | `src/voice/` | Gemini Live WebSocket bridge, session service, server-side tool calls |
-| `src/routes/` | REST endpoints mounted under `/api/auth`, `/api/assessments`, `/api/ai`, `/api/ado`, `/api/teams`, `/api/voice` |
+| `src/routes/` | REST endpoints mounted under `/api/auth`, `/api/assessments`, `/api/ai`, `/api/ado`, `/api/projects`, `/api/voice` |
 
 ## Frontend
 

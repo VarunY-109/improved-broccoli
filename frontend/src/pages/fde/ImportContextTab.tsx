@@ -1,12 +1,10 @@
 import ArticleIcon from '@mui/icons-material/Article'
-import AssignmentIcon from '@mui/icons-material/Assignment'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import DeleteIcon from '@mui/icons-material/Delete'
 import DescriptionIcon from '@mui/icons-material/Description'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
-import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf'
 import RefreshIcon from '@mui/icons-material/Refresh'
 import ScheduleIcon from '@mui/icons-material/Schedule'
@@ -31,7 +29,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
 import { EmptyState, MonoLabel, Panel, Stamp } from '../../components/ui'
 import {
@@ -41,11 +39,8 @@ import {
   fetchAdoEpic,
   fetchProjectFiles as fetchProjectFilesRequest,
   fetchEpicRefreshSetting,
-  fetchMeetingInsights,
   fetchStoryDesign,
-  fetchTeamsMeetings,
   generateQuestionnaireFromMarkdown,
-  generateQuestionnaireFromMeeting,
   generateQuestionnaireFromStory,
   saveEpicRefreshSetting,
 } from '../../lib/api'
@@ -54,17 +49,11 @@ import type {
   AdoTreeNode,
   EpicRefreshSetting,
   GeneratedQuestionnaireDraft,
-  MeetingInsights,
   Project,
   ProjectFile,
   StoryDesign,
-  TeamsMeeting,
 } from '../../types'
-import type { AttachedMarkdown, AttachedMeeting, AttachedStory } from './types'
-
-function pad(value: number): string {
-  return String(value).padStart(2, '0')
-}
+import type { AttachedMarkdown, AttachedStory } from './types'
 
 function getInitials(name: string): string {
   return name
@@ -85,27 +74,6 @@ function fileIcon(fileName: string) {
   if (lower.endsWith('.md') || lower.endsWith('.txt'))
     return <ArticleIcon sx={{ fontSize: 20, color: 'secondary.main' }} />
   return <DescriptionIcon sx={{ fontSize: 20, color: 'text.secondary' }} />
-}
-
-function meetingDateParts(value: string): { day: string; month: string; time: string } {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return { day: '—', month: '', time: value }
-  return {
-    day: String(date.getDate()).padStart(2, '0'),
-    month: date.toLocaleString(undefined, { month: 'short' }).toUpperCase(),
-    time: date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
-  }
-}
-
-// Local YYYY-MM-DD key so native date-picker values compare directly.
-function localDateKey(date: Date): string {
-  return (
-    date.getFullYear() +
-    '-' +
-    String(date.getMonth() + 1).padStart(2, '0') +
-    '-' +
-    String(date.getDate()).padStart(2, '0')
-  )
 }
 
 function formatUpdatedTime(value: string | null): string {
@@ -174,7 +142,6 @@ function SourceTab({
 
 export function ImportContextTab({
   attachedStory,
-  attachedMeeting,
   attachedMarkdown,
   projects,
   activeProject,
@@ -182,11 +149,9 @@ export function ImportContextTab({
   onCreateProject,
   onPersistProjectEpic,
   onStoryDraft,
-  onMeetingDraft,
   onMarkdownDraft,
 }: {
   attachedStory: AttachedStory | null
-  attachedMeeting: AttachedMeeting | null
   attachedMarkdown: AttachedMarkdown | null
   projects: Project[]
   activeProject: Project | null
@@ -199,12 +164,6 @@ export function ImportContextTab({
     model: string
     attachmentsUsed: string[]
   }) => void
-  onMeetingDraft: (result: {
-    draft: GeneratedQuestionnaireDraft
-    meeting: AttachedMeeting
-    model: string
-    notesUsed: number
-  }) => void
   onMarkdownDraft: (result: {
     draft: GeneratedQuestionnaireDraft
     markdown: AttachedMarkdown
@@ -213,7 +172,7 @@ export function ImportContextTab({
     truncated: boolean
   }) => void
 }) {
-  const [sourceTab, setSourceTab] = useState<'ado' | 'teams' | 'md'>('ado')
+  const [sourceTab, setSourceTab] = useState<'ado' | 'md'>('ado')
   const [projectName, setProjectName] = useState('')
   const [projectDescription, setProjectDescription] = useState('')
   const [projectError, setProjectError] = useState('')
@@ -255,16 +214,6 @@ export function ImportContextTab({
   const [mdError, setMdError] = useState('')
   const [isDragOverMd, setIsDragOverMd] = useState(false)
   const [isGeneratingFromMarkdown, setIsGeneratingFromMarkdown] = useState(false)
-  const [teamsSource, setTeamsSource] = useState<'demo' | 'graph'>('demo')
-  const [meetings, setMeetings] = useState<TeamsMeeting[]>([])
-  const [meetingDateFrom, setMeetingDateFrom] = useState('')
-  const [meetingDateTo, setMeetingDateTo] = useState('')
-  const [selectedMeetingId, setSelectedMeetingId] = useState('')
-  const [meetingInsights, setMeetingInsights] = useState<MeetingInsights | null>(null)
-  const [isLoadingMeetings, setIsLoadingMeetings] = useState(true)
-  const [isLoadingInsights, setIsLoadingInsights] = useState(false)
-  const [teamsError, setTeamsError] = useState('')
-  const [isGeneratingFromMeeting, setIsGeneratingFromMeeting] = useState(false)
   const [adoSource, setAdoSource] = useState<'demo' | 'ado'>('demo')
   const [epicIdInput, setEpicIdInput] = useState('')
   const [epic, setEpic] = useState<AdoTreeNode | null>(null)
@@ -286,7 +235,7 @@ export function ImportContextTab({
   /**
    * Every source section below the project root is scoped to the active
    * project. Switching (or clearing) the project must drop the previous
-   * project's loaded Epic board, story/meeting details and MD file —
+   * project's loaded Epic board, story details and MD files —
    * otherwise project 1's context keeps showing under project 2.
    */
   function resetSourceContext() {
@@ -301,11 +250,6 @@ export function ImportContextTab({
     setRefreshDialogOpen(false)
     setAutoRefreshHours('4')
     setAutoRefreshError('')
-    setSelectedMeetingId('')
-    setMeetingInsights(null)
-    setMeetingDateFrom('')
-    setMeetingDateTo('')
-    setTeamsError('')
     setMdFiles([])
     setSelectedMdIds([])
     setPreviewMdId(null)
@@ -545,47 +489,6 @@ export function ImportContextTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [epic, autoRefresh, selectedStoryId])
 
-  const loadTeamsMeetings = useCallback(async () => {
-    setIsLoadingMeetings(true)
-    setTeamsError('')
-    try {
-      const result = await fetchTeamsMeetings()
-      setTeamsSource(result.source)
-      setMeetings(result.meetings)
-    } catch (meetingsError) {
-      setTeamsError(
-        meetingsError instanceof Error ? meetingsError.message : 'Could not load Teams meetings',
-      )
-    } finally {
-      setIsLoadingMeetings(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void loadTeamsMeetings()
-  }, [loadTeamsMeetings])
-
-  async function selectMeeting(id: string) {
-    const projectAtStart = activeProjectIdRef.current
-    setSelectedMeetingId(id)
-    setMeetingInsights(null)
-    setTeamsError('')
-    setIsLoadingInsights(true)
-    try {
-      const insights = await fetchMeetingInsights(id)
-      if (activeProjectIdRef.current !== projectAtStart) return
-      setMeetingInsights(insights)
-    } catch (insightsError) {
-      setTeamsError(
-        insightsError instanceof Error
-          ? insightsError.message
-          : 'Could not fetch the facilitator summary',
-      )
-    } finally {
-      setIsLoadingInsights(false)
-    }
-  }
-
   async function selectStory(id: string) {
     const projectAtStart = activeProjectIdRef.current
     setSelectedStoryId(id)
@@ -747,24 +650,6 @@ export function ImportContextTab({
     }
   }
 
-  async function handleGenerateFromMeeting() {
-    if (!selectedMeeting) return
-    setTeamsError('')
-    setIsGeneratingFromMeeting(true)
-    try {
-      const result = await generateQuestionnaireFromMeeting(selectedMeeting.id)
-      onMeetingDraft(result)
-    } catch (meetingGenerateError) {
-      setTeamsError(
-        meetingGenerateError instanceof Error
-          ? meetingGenerateError.message
-          : 'Could not generate from meeting summary',
-      )
-    } finally {
-      setIsGeneratingFromMeeting(false)
-    }
-  }
-
   function toggleExpanded(id: string) {
     setExpandedIds((current) =>
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
@@ -901,23 +786,8 @@ export function ImportContextTab({
     )
   }
 
-  const meetingsInRange = meetings.filter((meeting) => {
-    const start = new Date(meeting.startDateTime)
-    if (Number.isNaN(start.getTime())) return true
-    const day = localDateKey(start)
-    if (meetingDateFrom && day < meetingDateFrom) return false
-    if (meetingDateTo && day > meetingDateTo) return false
-    return true
-  })
-  const meetingDateFilterActive = Boolean(meetingDateFrom || meetingDateTo)
-  const selectedMeeting = meetings.find((meeting) => meeting.id === selectedMeetingId) ?? null
-
   function refreshActiveSource() {
-    if (sourceTab === 'ado') {
-      if (epicIdInput.trim()) void lookupEpic(epicIdInput)
-    } else if (sourceTab === 'teams') {
-      void loadTeamsMeetings()
-    }
+    if (sourceTab === 'ado' && epicIdInput.trim()) void lookupEpic(epicIdInput)
   }
 
   return (
@@ -1030,9 +900,8 @@ export function ImportContextTab({
                       maxWidth: '58ch',
                     }}
                   >
-                    One project per client/engagement. Everything imported underneath it — stories,
-                    meetings, MD files — and every questionnaire generated from them carries this
-                    project.
+                    One project per client/engagement. Everything imported underneath it — stories
+                    and MD files — and every questionnaire generated from them carries this project.
                   </Typography>
                 </Box>
                 {activeProject ? (
@@ -1112,8 +981,8 @@ export function ImportContextTab({
                 </MonoLabel>
                 {projects.length === 0 ? (
                   <Typography sx={{ mt: 0.75, fontSize: 12.5, color: 'text.secondary' }}>
-                    Create the first project above — the Azure DevOps, Teams and MD file sections
-                    open underneath it.
+                    Create the first project above — the Azure DevOps and MD file sections open
+                    underneath it.
                   </Typography>
                 ) : (
                   <Stack spacing={1} sx={{ mt: 1 }}>
@@ -1200,9 +1069,9 @@ export function ImportContextTab({
         >
           <Typography sx={{ fontSize: 13, lineHeight: 1.6, color: 'text.secondary', mb: 2 }}>
             Start at the root: create or select a project. Every source below — Azure DevOps user
-            stories, Teams meetings, MD files — belongs to that project, so context stays bifurcated
-            by project. Pick a story, meeting or file, then generate a draft questionnaire. The
-            draft opens in Create for review. Nothing is published automatically.
+            stories and MD files — belongs to that project, so context stays bifurcated by project.
+            Pick a story or a file, then generate a draft questionnaire. The draft opens in Create
+            for review. Nothing is published automatically.
           </Typography>
 
           <Stack
@@ -1219,9 +1088,6 @@ export function ImportContextTab({
                 color="success.main"
                 solid
               />
-            ) : null}
-            {attachedMeeting ? (
-              <Stamp label="Teams meeting attached" color="success.main" solid />
             ) : null}
             {attachedMarkdown ? (
               <Stamp
@@ -1252,12 +1118,6 @@ export function ImportContextTab({
                     onClick={() => setSourceTab('ado')}
                   />
                   <SourceTab
-                    active={sourceTab === 'teams'}
-                    label="Microsoft Teams"
-                    meta={'Meetings · ' + (teamsSource === 'demo' ? 'demo data' : 'live')}
-                    onClick={() => setSourceTab('teams')}
-                  />
-                  <SourceTab
                     active={sourceTab === 'md'}
                     label="MD files"
                     meta={
@@ -1275,7 +1135,7 @@ export function ImportContextTab({
                       bgcolor:
                         sourceTab === 'md'
                           ? 'success.main'
-                          : (sourceTab === 'ado' ? adoSource : teamsSource) === 'demo'
+                          : adoSource === 'demo'
                             ? 'warning.main'
                             : 'success.main',
                     }}
@@ -1283,7 +1143,7 @@ export function ImportContextTab({
                   <MonoLabel sx={{ fontSize: 9 }}>
                     {sourceTab === 'md'
                       ? 'Local file'
-                      : (sourceTab === 'ado' ? adoSource : teamsSource) === 'demo'
+                      : adoSource === 'demo'
                         ? 'Synthetic demo'
                         : 'Connected'}
                   </MonoLabel>
@@ -1827,590 +1687,6 @@ export function ImportContextTab({
                     </Box>
                   </Box>
                 </Box>
-              ) : sourceTab === 'teams' ? (
-                <Box>
-                  {teamsError ? (
-                    <Alert severity="error" sx={{ m: 2 }}>
-                      {teamsError}
-                    </Alert>
-                  ) : null}
-                  <Box
-                    sx={{
-                      display: 'grid',
-                      gridTemplateColumns: { xs: '1fr', lg: '0.82fr 1.18fr' },
-                      alignItems: 'stretch',
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        borderRight: { lg: '1px solid' },
-                        borderBottom: { xs: '1px solid', lg: 'none' },
-                        borderColor: 'divider',
-                        p: 2,
-                      }}
-                    >
-                      <Stack
-                        direction="row"
-                        sx={{
-                          alignItems: 'baseline',
-                          justifyContent: 'space-between',
-                          gap: 2,
-                          mb: 1.25,
-                        }}
-                      >
-                        <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
-                          Recent scheduled meetings
-                        </Typography>
-                        <MonoLabel sx={{ fontSize: 9 }}>
-                          {isLoadingMeetings
-                            ? '…'
-                            : meetingDateFilterActive
-                              ? meetingsInRange.length + ' of ' + meetings.length + ' found'
-                              : meetings.length + ' found'}
-                        </MonoLabel>
-                      </Stack>
-                      <Box
-                        sx={{
-                          p: 1.5,
-                          mb: 1.25,
-                          borderRadius: '6px',
-                          border: '1px solid',
-                          borderColor: 'divider',
-                          bgcolor: colors.surfaceSubtle,
-                        }}
-                      >
-                        <MonoLabel sx={{ fontSize: 9, display: 'block', mb: 1 }}>
-                          Filter by meeting date
-                        </MonoLabel>
-                        <Stack
-                          direction="row"
-                          spacing={1}
-                          sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
-                        >
-                          <TextField
-                            label="From"
-                            type="date"
-                            size="small"
-                            value={meetingDateFrom}
-                            onChange={(event) => setMeetingDateFrom(event.target.value)}
-                            slotProps={{
-                              inputLabel: { shrink: true },
-                              htmlInput: { max: meetingDateTo || undefined },
-                            }}
-                            sx={{ flex: '1 1 120px', minWidth: 120 }}
-                          />
-                          <TextField
-                            label="To"
-                            type="date"
-                            size="small"
-                            value={meetingDateTo}
-                            onChange={(event) => setMeetingDateTo(event.target.value)}
-                            slotProps={{
-                              inputLabel: { shrink: true },
-                              htmlInput: { min: meetingDateFrom || undefined },
-                            }}
-                            sx={{ flex: '1 1 120px', minWidth: 120 }}
-                          />
-                          {meetingDateFilterActive ? (
-                            <Button
-                              size="small"
-                              variant="text"
-                              onClick={() => {
-                                setMeetingDateFrom('')
-                                setMeetingDateTo('')
-                              }}
-                            >
-                              Clear
-                            </Button>
-                          ) : null}
-                        </Stack>
-                      </Box>
-                      {isLoadingMeetings ? (
-                        <Box sx={{ py: 2 }}>
-                          <MonoLabel>Loading meetings…</MonoLabel>
-                        </Box>
-                      ) : meetings.length === 0 ? (
-                        <Typography sx={{ py: 2, fontSize: 12.5, color: 'text.secondary' }}>
-                          No recent Teams meetings found.
-                        </Typography>
-                      ) : meetingsInRange.length === 0 ? (
-                        <Box sx={{ py: 2 }}>
-                          <Typography
-                            sx={{ fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}
-                          >
-                            No meetings in this date range.
-                          </Typography>
-                          <Button
-                            size="small"
-                            variant="text"
-                            sx={{ mt: 0.5, ml: -1 }}
-                            onClick={() => {
-                              setMeetingDateFrom('')
-                              setMeetingDateTo('')
-                            }}
-                          >
-                            Clear date filter
-                          </Button>
-                        </Box>
-                      ) : (
-                        <Stack spacing={0.5}>
-                          {meetingsInRange.map((meeting) => {
-                            const parts = meetingDateParts(meeting.startDateTime)
-                            const isSelected = selectedMeetingId === meeting.id
-                            return (
-                              <Box
-                                key={meeting.id}
-                                component="button"
-                                type="button"
-                                onClick={() => void selectMeeting(meeting.id)}
-                                aria-current={isSelected ? 'true' : undefined}
-                                sx={{
-                                  all: 'unset',
-                                  boxSizing: 'border-box',
-                                  width: '100%',
-                                  cursor: 'pointer',
-                                  display: 'grid',
-                                  gridTemplateColumns: '46px 1fr auto',
-                                  gap: 1.25,
-                                  alignItems: 'center',
-                                  px: 1.25,
-                                  py: 1.25,
-                                  borderRadius: '6px',
-                                  bgcolor: isSelected ? colors.spruceSoft : 'transparent',
-                                  boxShadow: isSelected ? 'inset 2px 0 0 ' + colors.spruce : 'none',
-                                  transition: 'background-color 120ms ease',
-                                  '&:hover': {
-                                    bgcolor: isSelected ? colors.spruceSoft : colors.surfaceTint,
-                                  },
-                                  '&:focus-visible': {
-                                    outline: '2px solid',
-                                    outlineColor: colors.spruceBright,
-                                    outlineOffset: -2,
-                                  },
-                                }}
-                              >
-                                <Box
-                                  sx={{
-                                    textAlign: 'center',
-                                    borderRight: '1px solid',
-                                    borderColor: isSelected ? colors.spruce : 'divider',
-                                    pr: 1.25,
-                                  }}
-                                >
-                                  <Typography
-                                    sx={{
-                                      fontSize: 19,
-                                      fontWeight: 600,
-                                      lineHeight: 1,
-                                      color: isSelected ? colors.spruceDeep : colors.ink,
-                                      fontVariantNumeric: 'tabular-nums',
-                                    }}
-                                  >
-                                    {parts.day}
-                                  </Typography>
-                                  <Typography
-                                    sx={{
-                                      fontSize: 9.5,
-                                      fontWeight: 600,
-                                      letterSpacing: '0.04em',
-                                      mt: 0.3,
-                                      color: isSelected ? colors.spruceDark : 'text.secondary',
-                                    }}
-                                  >
-                                    {parts.month}
-                                  </Typography>
-                                </Box>
-                                <Box sx={{ minWidth: 0 }}>
-                                  <Typography
-                                    sx={{
-                                      fontSize: 12.5,
-                                      fontWeight: 600,
-                                      lineHeight: 1.35,
-                                      color: isSelected ? colors.spruceDeep : colors.ink,
-                                      display: '-webkit-box',
-                                      WebkitLineClamp: 2,
-                                      WebkitBoxOrient: 'vertical',
-                                      overflow: 'hidden',
-                                    }}
-                                  >
-                                    {meeting.subject}
-                                  </Typography>
-                                  <Typography
-                                    sx={{
-                                      mt: 0.3,
-                                      fontSize: 10.5,
-                                      color: isSelected ? colors.spruceDark : 'text.secondary',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
-                                    }}
-                                  >
-                                    {parts.time}
-                                    {meeting.organizerDisplayName
-                                      ? ' · ' + meeting.organizerDisplayName
-                                      : ''}
-                                  </Typography>
-                                </Box>
-                                <Stamp
-                                  label={
-                                    meeting.insightsStatus === 'available'
-                                      ? 'Ready'
-                                      : meeting.insightsStatus === 'pending'
-                                        ? 'Pending'
-                                        : 'Fetch'
-                                  }
-                                  color={
-                                    meeting.insightsStatus === 'available'
-                                      ? 'success.main'
-                                      : meeting.insightsStatus === 'pending'
-                                        ? 'warning.main'
-                                        : undefined
-                                  }
-                                />
-                              </Box>
-                            )
-                          })}
-                        </Stack>
-                      )}
-                      <Typography
-                        sx={{
-                          mt: 2,
-                          pt: 1.5,
-                          borderTop: '1px solid',
-                          borderColor: 'divider',
-                          fontSize: 11.5,
-                          lineHeight: 1.65,
-                          color: 'text.secondary',
-                        }}
-                      >
-                        Scheduled meetings only. Channel meetings are not supported by the insights
-                        API.
-                      </Typography>
-                    </Box>
-
-                    <Box sx={{ p: { xs: 2, md: 2.75 }, minWidth: 0 }}>
-                      {isLoadingInsights ? (
-                        <Box sx={{ py: 3 }}>
-                          <MonoLabel>Loading meeting summary…</MonoLabel>
-                        </Box>
-                      ) : !selectedMeeting ? (
-                        <EmptyState
-                          code="No meeting selected"
-                          title="Select a meeting to see its summary."
-                          traceSeed={9}
-                        >
-                          Only the facilitator notes and action items are loaded — never chat,
-                          recordings, or documents.
-                        </EmptyState>
-                      ) : !meetingInsights ? (
-                        <Stack spacing={1.75} sx={{ py: 2, alignItems: 'flex-start' }}>
-                          <Typography sx={{ fontSize: 18, fontWeight: 600, color: colors.ink }}>
-                            {selectedMeeting.subject}
-                          </Typography>
-                          <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
-                            {meetingDateParts(selectedMeeting.startDateTime).time}
-                            {selectedMeeting.organizerDisplayName
-                              ? ' · ' + selectedMeeting.organizerDisplayName
-                              : ''}
-                          </Typography>
-                          <Button
-                            variant="outlined"
-                            startIcon={<RefreshIcon />}
-                            onClick={() => void selectMeeting(selectedMeeting.id)}
-                          >
-                            Load summary
-                          </Button>
-                        </Stack>
-                      ) : !meetingInsights.insightsAvailable ? (
-                        <Stack spacing={1.75} sx={{ py: 2, alignItems: 'flex-start' }}>
-                          <MonoLabel color="warning.main">Summary not ready</MonoLabel>
-                          <Typography sx={{ fontSize: 20, fontWeight: 600, color: colors.ink }}>
-                            This meeting has no summary yet.
-                          </Typography>
-                          <Typography
-                            sx={{
-                              fontSize: 13,
-                              lineHeight: 1.7,
-                              color: 'text.secondary',
-                              maxWidth: '58ch',
-                            }}
-                          >
-                            Microsoft publishes facilitator summaries after the meeting ends —
-                            usually within minutes, sometimes up to about four hours — and only when
-                            transcription or recording was on. Check again later.
-                          </Typography>
-                          <Button
-                            variant="outlined"
-                            startIcon={<RefreshIcon />}
-                            onClick={() => void selectMeeting(selectedMeeting.id)}
-                            sx={{ alignSelf: 'flex-start' }}
-                          >
-                            Check again
-                          </Button>
-                        </Stack>
-                      ) : (
-                        <Stack spacing={2.5}>
-                          <Box>
-                            <Stack
-                              direction="row"
-                              sx={{
-                                justifyContent: 'space-between',
-                                alignItems: 'flex-start',
-                                gap: 2,
-                              }}
-                            >
-                              <Box sx={{ minWidth: 0 }}>
-                                <MonoLabel color="primary.main">Facilitator summary</MonoLabel>
-                                <Typography
-                                  sx={{
-                                    fontSize: { xs: 19, md: 21 },
-                                    fontWeight: 600,
-                                    lineHeight: 1.3,
-                                    letterSpacing: '-0.01em',
-                                    mt: 0.5,
-                                    color: colors.ink,
-                                  }}
-                                >
-                                  {meetingInsights.meeting.subject}
-                                </Typography>
-                              </Box>
-                              <Box
-                                sx={{
-                                  border: '1px solid',
-                                  borderColor: 'divider',
-                                  borderRadius: '6px',
-                                  bgcolor: colors.surfaceSubtle,
-                                  px: 1.5,
-                                  py: 1,
-                                  textAlign: 'center',
-                                  flexShrink: 0,
-                                }}
-                              >
-                                <Typography
-                                  sx={{
-                                    fontSize: 22,
-                                    fontWeight: 600,
-                                    lineHeight: 1,
-                                    fontVariantNumeric: 'tabular-nums',
-                                  }}
-                                >
-                                  {meetingInsights.notes.length}
-                                </Typography>
-                                <MonoLabel sx={{ fontSize: 8.5 }}>Notes</MonoLabel>
-                              </Box>
-                            </Stack>
-                            <Stack
-                              direction="row"
-                              spacing={1}
-                              sx={{ mt: 1.25, flexWrap: 'wrap', gap: 1 }}
-                            >
-                              <Stamp label={meetingInsights.actionItems.length + ' action items'} />
-                              <Stamp
-                                label={
-                                  meetingInsights.source === 'demo'
-                                    ? 'Demo data'
-                                    : 'Live from Graph'
-                                }
-                                color={
-                                  meetingInsights.source === 'demo'
-                                    ? 'warning.main'
-                                    : 'success.main'
-                                }
-                              />
-                              {attachedMeeting?.id === meetingInsights.meeting.id ? (
-                                <Stamp label="Attached" color="success.main" solid />
-                              ) : null}
-                            </Stack>
-                          </Box>
-
-                          <Box>
-                            {meetingInsights.notes.map((note, noteIndex) => (
-                              <Box
-                                key={noteIndex}
-                                sx={{
-                                  display: 'grid',
-                                  gridTemplateColumns: { xs: '26px 1fr', sm: '34px 1fr' },
-                                  gap: { xs: 1.5, sm: 2 },
-                                  py: 2,
-                                  borderTop: '1px solid',
-                                  borderColor: 'divider',
-                                }}
-                              >
-                                <Box
-                                  aria-hidden
-                                  sx={{
-                                    width: 24,
-                                    height: 24,
-                                    display: 'grid',
-                                    placeItems: 'center',
-                                    borderRadius: '4px',
-                                    bgcolor: colors.spruceSoft,
-                                    color: colors.spruceDark,
-                                    fontFamily: fonts.mono,
-                                    fontSize: 10,
-                                  }}
-                                >
-                                  {pad(noteIndex + 1)}
-                                </Box>
-                                <Box>
-                                  <Typography
-                                    sx={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.45 }}
-                                  >
-                                    {note.title}
-                                  </Typography>
-                                  <Typography
-                                    sx={{
-                                      mt: 0.4,
-                                      fontSize: 12.5,
-                                      lineHeight: 1.7,
-                                      color: 'text.secondary',
-                                      whiteSpace: 'pre-wrap',
-                                    }}
-                                  >
-                                    {note.text}
-                                  </Typography>
-                                  {note.subpoints.length > 0 ? (
-                                    <Box
-                                      sx={{
-                                        mt: 1,
-                                        pl: 1.5,
-                                        borderLeft: '2px solid',
-                                        borderColor: colors.borderSoft,
-                                      }}
-                                    >
-                                      {note.subpoints.map((subpoint, subIndex) => (
-                                        <Typography
-                                          key={subIndex}
-                                          sx={{
-                                            fontSize: 11.5,
-                                            lineHeight: 1.65,
-                                            color: 'text.secondary',
-                                            '& + &': { mt: 0.5 },
-                                          }}
-                                        >
-                                          <Box
-                                            component="span"
-                                            sx={{
-                                              fontSize: 10.5,
-                                              fontWeight: 600,
-                                              color: 'text.secondary',
-                                              mr: 0.75,
-                                            }}
-                                          >
-                                            {subpoint.title}
-                                          </Box>
-                                          {subpoint.text}
-                                        </Typography>
-                                      ))}
-                                    </Box>
-                                  ) : null}
-                                </Box>
-                              </Box>
-                            ))}
-                          </Box>
-
-                          {meetingInsights.actionItems.length > 0 ? (
-                            <Box>
-                              <MonoLabel sx={{ fontSize: 9.5 }}>
-                                Action items / {meetingInsights.actionItems.length}
-                              </MonoLabel>
-                              <Box
-                                sx={{
-                                  mt: 1,
-                                  border: '1px solid',
-                                  borderColor: 'divider',
-                                  borderRadius: '6px',
-                                  overflow: 'hidden',
-                                }}
-                              >
-                                {meetingInsights.actionItems.map((item, itemIndex) => (
-                                  <Box
-                                    key={itemIndex}
-                                    sx={{
-                                      display: 'grid',
-                                      gridTemplateColumns: '20px 1fr auto',
-                                      gap: 1.25,
-                                      alignItems: 'flex-start',
-                                      px: 1.5,
-                                      py: 1.25,
-                                      borderTop: itemIndex === 0 ? 'none' : '1px solid',
-                                      borderColor: 'divider',
-                                    }}
-                                  >
-                                    <AssignmentIcon
-                                      sx={{ fontSize: 15, color: 'primary.main', mt: 0.15 }}
-                                    />
-                                    <Box sx={{ minWidth: 0 }}>
-                                      <Typography
-                                        sx={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.4 }}
-                                      >
-                                        {item.title}
-                                      </Typography>
-                                      <Typography
-                                        sx={{
-                                          mt: 0.25,
-                                          fontSize: 11.5,
-                                          lineHeight: 1.65,
-                                          color: 'text.secondary',
-                                        }}
-                                      >
-                                        {item.text}
-                                      </Typography>
-                                    </Box>
-                                    {item.ownerDisplayName ? (
-                                      <Stamp label={item.ownerDisplayName} />
-                                    ) : null}
-                                  </Box>
-                                ))}
-                              </Box>
-                            </Box>
-                          ) : null}
-
-                          <Stack
-                            direction="row"
-                            spacing={1.5}
-                            sx={{
-                              alignItems: 'center',
-                              flexWrap: 'wrap',
-                              pt: 2,
-                              borderTop: '1px solid',
-                              borderColor: 'divider',
-                            }}
-                          >
-                            <Button
-                              variant="contained"
-                              startIcon={
-                                isGeneratingFromMeeting ? (
-                                  <CircularProgress size={16} color="inherit" />
-                                ) : (
-                                  <AutoAwesomeIcon />
-                                )
-                              }
-                              onClick={() => void handleGenerateFromMeeting()}
-                              disabled={isGeneratingFromMeeting}
-                            >
-                              {isGeneratingFromMeeting
-                                ? 'Generating draft…'
-                                : 'Generate draft questionnaire'}
-                            </Button>
-                            {meetingInsights.recapUrl ? (
-                              <Button
-                                component="a"
-                                href={meetingInsights.recapUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                variant="outlined"
-                                startIcon={<OpenInNewIcon />}
-                              >
-                                Open recap
-                              </Button>
-                            ) : null}
-                          </Stack>
-                        </Stack>
-                      )}
-                    </Box>
-                  </Box>
-                </Box>
               ) : null}
 
               {sourceTab === 'md' ? (
@@ -2666,9 +1942,9 @@ export function ImportContextTab({
                 traceSeed={4}
               >
                 <Typography sx={{ fontSize: 13, lineHeight: 1.65, color: 'text.secondary' }}>
-                  The project is the root of Import context. Azure DevOps stories, Teams meetings
-                  and MD files all sit underneath it, so each client’s context stays bifurcated by
-                  project instead of mixing together.
+                  The project is the root of Import context. Azure DevOps stories and MD files all
+                  sit underneath it, so each client’s context stays bifurcated by project instead of
+                  mixing together.
                 </Typography>
               </EmptyState>
             </Panel>

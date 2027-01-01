@@ -344,8 +344,8 @@ export function AppHeader() {
             seniority ranking.
           </Typography>
           <Typography sx={{ mt: 1.5, fontSize: 13.5, lineHeight: 1.7, color: 'text.secondary' }}>
-            FDEs launch questionnaires from field context, Azure DevOps stories, or Teams meeting
-            summaries, and read the segmented signal to decide what to ask next.
+            FDEs launch questionnaires from field context, Azure DevOps stories, or Markdown files,
+            and read the segmented signal to decide what to ask next.
           </Typography>
         </DialogContent>
         <DialogActions>

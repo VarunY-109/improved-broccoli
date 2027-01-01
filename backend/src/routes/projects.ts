@@ -34,17 +34,10 @@ projectsRouter.get('/', async (req, res, next) => {
 })
 
 const epicSchema = z.object({
-  epicId: z
-    .string()
-    .trim()
-    .regex(/^\d+$/, 'Epic number must be digits only')
-    .max(20),
+  epicId: z.string().trim().regex(/^\d+$/, 'Epic number must be digits only').max(20),
 })
 
-async function accessibleProjectOr404(
-  projectId: string,
-  user: PublicUser,
-): Promise<Project> {
+async function accessibleProjectOr404(projectId: string, user: PublicUser): Promise<Project> {
   const project = await getProjectById(projectId)
   if (!project) throw new HttpError(404, 'Project not found')
   const creatorStored = await findUserById(project.createdBy)
@@ -72,35 +65,25 @@ const projectFileSchema = z.object({
   content: z.string().trim().min(20).max(60000),
 })
 
-projectsRouter.get(
-  '/:id/files',
-  requireAuth,
-  requireRole('fde'),
-  async (req, res, next) => {
-    try {
-      const project = await accessibleProjectOr404(req.params.id, req.user!)
-      res.json({ files: await listProjectFiles(project.id) })
-    } catch (error) {
-      next(error)
-    }
-  },
-)
+projectsRouter.get('/:id/files', requireAuth, requireRole('fde'), async (req, res, next) => {
+  try {
+    const project = await accessibleProjectOr404(req.params.id, req.user!)
+    res.json({ files: await listProjectFiles(project.id) })
+  } catch (error) {
+    next(error)
+  }
+})
 
-projectsRouter.post(
-  '/:id/files',
-  requireAuth,
-  requireRole('fde'),
-  async (req, res, next) => {
-    try {
-      const input = projectFileSchema.parse(req.body)
-      const project = await accessibleProjectOr404(req.params.id, req.user!)
-      const file = await createProjectFile(project.id, input, req.user!.id)
-      res.status(201).json({ file })
-    } catch (error) {
-      next(error)
-    }
-  },
-)
+projectsRouter.post('/:id/files', requireAuth, requireRole('fde'), async (req, res, next) => {
+  try {
+    const input = projectFileSchema.parse(req.body)
+    const project = await accessibleProjectOr404(req.params.id, req.user!)
+    const file = await createProjectFile(project.id, input, req.user!.id)
+    res.status(201).json({ file })
+  } catch (error) {
+    next(error)
+  }
+})
 
 projectsRouter.delete(
   '/:id/files/:fileId',
