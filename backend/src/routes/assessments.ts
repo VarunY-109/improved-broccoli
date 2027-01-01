@@ -12,10 +12,21 @@ import {
   matchesAudience,
 } from '../profile'
 import {
+  archiveAssessment,
   clearAssessmentProgress,
+  countSubmissions,
   createAssessment,
+  createAssessmentVersion,
   createSubmission,
   findUserById,
+  listArchivedAssessmentsForUser,
+  listAssessmentVersions,
+  purgeExpiredArchivedAssessments,
+  restoreAssessment,
+  restoreAssessmentVersion,
+  updateAssessmentAudience,
+  updateAssessmentProject,
+  updateAssessmentStatus,
   getAssessmentById,
   getProjectById,
   getAssessmentDraft,
@@ -28,7 +39,7 @@ import {
   toPublicUser,
   visibleQuestionsForSme,
 } from '../store'
-import type { Assessment, PublicUser, Question, Submission } from '../types'
+import type { Assessment, AudienceRule, Project, PublicUser, Question, Submission } from '../types'
 
 const audienceSchema = z
   .object({
@@ -120,6 +131,27 @@ async function visibleAssessment(
     return { ...assessment, questions: visibleQuestionsForSme(assessment, user) }
   }
   return (await fdeCanAccess(assessment, user)) ? assessment : null
+}
+
+assessmentsRouter.get('/archived', requireRole('fde'), async (req, res, next) => {
+  try {
+    await purgeExpiredArchivedAssessments()
+    res.json({ assessments: await listArchivedAssessmentsForUser(req.user!) })
+  } catch (error) {
+    next(error)
+  }
+})
+
+async function accessibleProject(projectId: string, user: PublicUser): Promise<Project> {
+  const project = await getProjectById(projectId)
+  const creator = project ? await creatorOf({ createdBy: project.createdBy }) : null
+  const accessible =
+    project &&
+    (project.createdBy === user.id || (creator ? fdesShareTeam(user, creator) : false))
+  if (!accessible || !project) {
+    throw new HttpError(400, 'Project not found or not accessible')
+  }
+  return project
 }
 
 assessmentsRouter.get('/:id', async (req, res, next) => {
@@ -500,6 +532,141 @@ assessmentsRouter.get('/:id/summary', requireRole('fde'), async (req, res, next)
         submittedAt: submission.submittedAt,
       })),
     })
+  } catch (error) {
+    next(error)
+  }
+})
+
+const moveProjectSchema = z.object({ projectId: z.string().trim().min(1).max(64) })
+const audiencePatchSchema = z.object({ audience: audienceSchema })
+const statusPatchSchema = z.object({ status: z.enum(['draft', 'published']) })
+const checkpointSchema = z.object({ label: z.string().trim().min(1).max(120).optional() })
+
+assessmentsRouter.patch('/:id/project', requireRole('fde'), async (req, res, next) => {
+  try {
+    const { projectId } = moveProjectSchema.parse(req.body)
+    const assessment = await getAssessmentById(req.params.id)
+    if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
+      throw new HttpError(404, 'Assessment not found')
+    }
+    if ((await countSubmissions(assessment.id)) > 0) {
+      throw new HttpError(
+        409,
+        'This questionnaire already has SME responses and cannot be moved to another project. Archive it and recreate in the correct project instead.',
+      )
+    }
+    const project = await accessibleProject(projectId, req.user!)
+    await createAssessmentVersion(assessment.id, 'Before project change', req.user!.id)
+    await updateAssessmentProject(assessment.id, project.id, project.name)
+    res.json({ assessment: await getAssessmentById(assessment.id) })
+  } catch (error) {
+    next(error)
+  }
+})
+
+assessmentsRouter.patch('/:id/audience', requireRole('fde'), async (req, res, next) => {
+  try {
+    const input = audiencePatchSchema.parse(req.body)
+    const assessment = await getAssessmentById(req.params.id)
+    if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
+      throw new HttpError(404, 'Assessment not found')
+    }
+    await createAssessmentVersion(assessment.id, 'Before audience change', req.user!.id)
+    await updateAssessmentAudience(assessment.id, (input.audience ?? null) as AudienceRule | null)
+    res.json({ assessment: await getAssessmentById(assessment.id) })
+  } catch (error) {
+    next(error)
+  }
+})
+
+assessmentsRouter.patch('/:id/status', requireRole('fde'), async (req, res, next) => {
+  try {
+    const { status } = statusPatchSchema.parse(req.body)
+    const assessment = await getAssessmentById(req.params.id)
+    if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
+      throw new HttpError(404, 'Assessment not found')
+    }
+    if (assessment.status !== status) {
+      await createAssessmentVersion(assessment.id, 'Before status change', req.user!.id)
+      await updateAssessmentStatus(assessment.id, status)
+    }
+    res.json({ assessment: await getAssessmentById(assessment.id) })
+  } catch (error) {
+    next(error)
+  }
+})
+
+assessmentsRouter.delete('/:id', requireRole('fde'), async (req, res, next) => {
+  try {
+    const assessment = await getAssessmentById(req.params.id)
+    if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
+      throw new HttpError(404, 'Assessment not found')
+    }
+    await createAssessmentVersion(assessment.id, 'Before archive', req.user!.id)
+    await archiveAssessment(assessment.id)
+    res.json({ ok: true, retentionDays: 30 })
+  } catch (error) {
+    next(error)
+  }
+})
+
+assessmentsRouter.post('/:id/restore', requireRole('fde'), async (req, res, next) => {
+  try {
+    const assessment = await getAssessmentById(req.params.id)
+    if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
+      throw new HttpError(404, 'Assessment not found')
+    }
+    await restoreAssessment(assessment.id)
+    await createAssessmentVersion(assessment.id, 'Restored from archive', req.user!.id)
+    res.json({ assessment: await getAssessmentById(assessment.id) })
+  } catch (error) {
+    next(error)
+  }
+})
+
+assessmentsRouter.get('/:id/versions', requireRole('fde'), async (req, res, next) => {
+  try {
+    const assessment = await getAssessmentById(req.params.id)
+    if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
+      throw new HttpError(404, 'Assessment not found')
+    }
+    res.json({ versions: await listAssessmentVersions(assessment.id) })
+  } catch (error) {
+    next(error)
+  }
+})
+
+assessmentsRouter.post('/:id/versions', requireRole('fde'), async (req, res, next) => {
+  try {
+    const input = checkpointSchema.parse(req.body ?? {})
+    const assessment = await getAssessmentById(req.params.id)
+    if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
+      throw new HttpError(404, 'Assessment not found')
+    }
+    const version = await createAssessmentVersion(
+      assessment.id,
+      input.label ?? 'Manual checkpoint',
+      req.user!.id,
+    )
+    res.status(201).json({ version })
+  } catch (error) {
+    next(error)
+  }
+})
+
+assessmentsRouter.post('/:id/versions/:versionId/restore', requireRole('fde'), async (req, res, next) => {
+  try {
+    const assessment = await getAssessmentById(req.params.id)
+    if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
+      throw new HttpError(404, 'Assessment not found')
+    }
+    const submissions = await countSubmissions(assessment.id)
+    await createAssessmentVersion(assessment.id, 'Before version restore', req.user!.id)
+    const restored = await restoreAssessmentVersion(assessment.id, req.params.versionId, {
+      allowProjectMove: submissions === 0,
+    })
+    if (!restored) throw new HttpError(404, 'Version not found')
+    res.json({ assessment: restored })
   } catch (error) {
     next(error)
   }

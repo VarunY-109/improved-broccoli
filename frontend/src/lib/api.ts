@@ -2,6 +2,8 @@ import type {
   AdoEpicResponse,
   AdoHierarchyResponse,
   Assessment,
+  AssessmentVersion,
+  AudienceRule,
   AssessmentDraft,
   AssessmentSummary,
   CreateAssessmentInput,
@@ -139,6 +141,85 @@ export async function deleteProjectFile(projectId: string, fileId: string): Prom
 export async function fetchAssessments(): Promise<Assessment[]> {
   const data = await request<{ assessments: Assessment[] }>('/api/assessments')
   return data.assessments
+}
+
+export async function fetchArchivedAssessments(): Promise<Assessment[]> {
+  const data = await request<{ assessments: Assessment[] }>('/api/assessments/archived')
+  return data.assessments
+}
+
+export async function archiveAssessment(id: string): Promise<void> {
+  await request('/api/assessments/' + id, { method: 'DELETE' })
+}
+
+export async function restoreAssessment(id: string): Promise<Assessment> {
+  const data = await request<{ assessment: Assessment }>('/api/assessments/' + id + '/restore', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+  return data.assessment
+}
+
+export async function moveAssessmentProject(
+  id: string,
+  projectId: string,
+): Promise<Assessment> {
+  const data = await request<{ assessment: Assessment }>('/api/assessments/' + id + '/project', {
+    method: 'PATCH',
+    body: JSON.stringify({ projectId }),
+  })
+  return data.assessment
+}
+
+export async function updateAssessmentAudience(
+  id: string,
+  audience: AudienceRule | null,
+): Promise<Assessment> {
+  const data = await request<{ assessment: Assessment }>('/api/assessments/' + id + '/audience', {
+    method: 'PATCH',
+    body: JSON.stringify({ audience }),
+  })
+  return data.assessment
+}
+
+export async function updateAssessmentStatus(
+  id: string,
+  status: Assessment['status'],
+): Promise<Assessment> {
+  const data = await request<{ assessment: Assessment }>('/api/assessments/' + id + '/status', {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  })
+  return data.assessment
+}
+
+export async function fetchAssessmentVersions(id: string): Promise<AssessmentVersion[]> {
+  const data = await request<{ versions: AssessmentVersion[] }>(
+    '/api/assessments/' + id + '/versions',
+  )
+  return data.versions
+}
+
+export async function createAssessmentCheckpoint(
+  id: string,
+  label?: string,
+): Promise<AssessmentVersion> {
+  const data = await request<{ version: AssessmentVersion }>('/api/assessments/' + id + '/versions', {
+    method: 'POST',
+    body: JSON.stringify(label ? { label } : {}),
+  })
+  return data.version
+}
+
+export async function restoreAssessmentVersion(
+  id: string,
+  versionId: string,
+): Promise<Assessment> {
+  const data = await request<{ assessment: Assessment }>(
+    '/api/assessments/' + id + '/versions/' + versionId + '/restore',
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  return data.assessment
 }
 
 export async function fetchSummary(id: string): Promise<AssessmentSummary> {

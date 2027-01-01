@@ -64,6 +64,15 @@ export interface ProjectFile {
   createdAt: string
 }
 
+export interface AssessmentVersion {
+  id: string
+  assessmentId: string
+  versionNumber: number
+  label: string
+  createdBy: string
+  createdAt: string
+}
+
 export interface Assessment {
   id: string
   title: string

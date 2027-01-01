@@ -9,6 +9,10 @@ import {
   Box,
   Button,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   FormControl,
   FormControlLabel,
@@ -22,10 +26,11 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { MonoLabel, Panel, Stamp } from '../../components/ui'
 import { colors, fonts } from '../../theme'
-import { emptyAudience, isEmptyAudience } from '../../lib/profileOptions'
+import { audienceSummary, emptyAudience, isEmptyAudience } from '../../lib/profileOptions'
 import type {
   AssessmentStatus,
   AudienceRule,
@@ -46,6 +51,11 @@ export interface CreateFormState {
   checklist: { label: string; detail: string; done: boolean }[]
   attachedStory: AttachedStory | null
   project: Project | null
+  projects: Project[]
+  draftHistory: { id: string; label: string; at: string }[]
+  onRestoreCheckpoint: (id: string) => void
+  onSaveCheckpoint: () => void
+  onMoveDraftProject: (projectId: string) => void
   audience: AudienceRule
   onAudienceChange: (audience: AudienceRule) => void
   users?: PublicUser[]
@@ -110,9 +120,11 @@ export function CreateQuestionnaireTab({
   onSubmit: () => void
   onGoToImport: () => void
 }) {
+  const [reviewOpen, setReviewOpen] = useState(false)
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    onSubmit()
+    setReviewOpen(true)
   }
 
   const hasSource = Boolean(form.project || form.attachedStory)
@@ -473,6 +485,60 @@ export function CreateQuestionnaireTab({
                 Complete the checklist above to continue.
               </Typography>
             ) : null}
+
+            <Divider sx={{ my: 2 }} />
+            <Stack
+              direction="row"
+              sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}
+            >
+              <MonoLabel sx={{ fontSize: 9.5 }}>Draft checkpoints</MonoLabel>
+              <Button type="button" size="small" onClick={form.onSaveCheckpoint}>
+                Save checkpoint
+              </Button>
+            </Stack>
+            {form.draftHistory.length === 0 ? (
+              <Typography
+                sx={{ mt: 0.5, fontSize: 11.5, lineHeight: 1.55, color: 'text.secondary' }}
+              >
+                AI generation saves a checkpoint before replacing your draft.
+              </Typography>
+            ) : (
+              <Stack spacing={0.75} sx={{ mt: 1 }}>
+                {form.draftHistory.slice(0, 5).map((checkpoint) => (
+                  <Stack
+                    key={checkpoint.id}
+                    direction="row"
+                    sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}
+                  >
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography
+                        noWrap
+                        sx={{ fontSize: 11.5, fontWeight: 600, color: colors.ink }}
+                      >
+                        {checkpoint.label}
+                      </Typography>
+                      <MonoLabel sx={{ fontSize: 8.5 }}>
+                        {new Date(checkpoint.at).toLocaleString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </MonoLabel>
+                    </Box>
+                    <Button
+                      type="button"
+                      size="small"
+                      variant="text"
+                      onClick={() => form.onRestoreCheckpoint(checkpoint.id)}
+                      sx={{ flexShrink: 0 }}
+                    >
+                      Restore
+                    </Button>
+                  </Stack>
+                ))}
+              </Stack>
+            )}
           </Panel>
 
           <Panel sx={{ p: 2.5 }}>
@@ -609,6 +675,94 @@ export function CreateQuestionnaireTab({
           </Panel>
         </Stack>
       </Box>
+
+      <Dialog open={reviewOpen} onClose={() => setReviewOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontFamily: fonts.display, fontWeight: 600, fontSize: 20 }}>
+          {form.status === 'published' ? 'Review before publishing' : 'Review draft'}
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2}>
+            <Box>
+              <MonoLabel sx={{ fontSize: 9.5 }}>Project</MonoLabel>
+              <TextField
+                select
+                size="small"
+                fullWidth
+                value={form.project?.id ?? ''}
+                onChange={(event) => form.onMoveDraftProject(event.target.value)}
+                sx={{ mt: 0.75 }}
+                helperText="Wrong project? Change it here — your draft is kept."
+              >
+                {form.projects.map((project) => (
+                  <MenuItem key={project.id} value={project.id}>
+                    {project.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Box>
+            <Box>
+              <MonoLabel sx={{ fontSize: 9.5 }}>Audience</MonoLabel>
+              <Typography sx={{ mt: 0.5, fontSize: 13, lineHeight: 1.55, color: colors.ink }}>
+                {audienceSummary(form.audience)}
+              </Typography>
+            </Box>
+            <Box>
+              <MonoLabel sx={{ fontSize: 9.5 }}>
+                {form.questions.length} question{form.questions.length === 1 ? '' : 's'}
+              </MonoLabel>
+              <Stack spacing={0.75} sx={{ mt: 0.75 }}>
+                {form.questions.map((question, index) => (
+                  <Box
+                    key={index}
+                    sx={{
+                      border: '1px solid ' + colors.borderSoft,
+                      bgcolor: colors.surfaceSubtle,
+                      px: 1.25,
+                      py: 0.75,
+                    }}
+                  >
+                    <Typography sx={{ fontSize: 12.5, lineHeight: 1.45, color: colors.ink }}>
+                      {index + 1}. {question.text.trim() || '(empty question)'}
+                    </Typography>
+                    <MonoLabel sx={{ fontSize: 8.5 }}>
+                      {question.type === 'mcq' ? 'Multiple choice' : 'Rating 1–5'}
+                      {question.audience != null && !isEmptyAudience(question.audience)
+                        ? ' · ' + audienceSummary(question.audience)
+                        : ''}
+                    </MonoLabel>
+                  </Box>
+                ))}
+              </Stack>
+            </Box>
+            {form.attachedStory ? (
+              <Box>
+                <MonoLabel sx={{ fontSize: 9.5 }}>Linked context</MonoLabel>
+                <Typography sx={{ mt: 0.4, fontSize: 12.5, color: colors.ink }}>
+                  ADO story #{form.attachedStory.id} — {form.attachedStory.title}
+                </Typography>
+              </Box>
+            ) : null}
+            {form.status === 'published' ? (
+              <Alert severity="info">
+                Publishing makes this visible to every matching SME immediately.
+              </Alert>
+            ) : null}
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button onClick={() => setReviewOpen(false)}>Back to edit</Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              setReviewOpen(false)
+              onSubmit()
+            }}
+            disabled={!form.missionReady}
+          >
+            {form.status === 'published' ? 'Publish questionnaire' : 'Save draft'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   )
 }

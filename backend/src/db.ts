@@ -64,7 +64,8 @@ export async function initDatabase(): Promise<void> {
       ado_source TEXT,
       md_file_name TEXT,
       md_title TEXT,
-      audience_json TEXT
+      audience_json TEXT,
+      deleted_at TEXT
     );
     CREATE TABLE IF NOT EXISTS questions (
       id TEXT PRIMARY KEY,
@@ -132,6 +133,19 @@ export async function initDatabase(): Promise<void> {
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id);
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS project_name TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS audience_json TEXT;
+    ALTER TABLE assessments ADD COLUMN IF NOT EXISTS deleted_at TEXT;
+    CREATE TABLE IF NOT EXISTS assessment_versions (
+      id TEXT PRIMARY KEY,
+      assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
+      version_number INTEGER NOT NULL,
+      label TEXT NOT NULL,
+      snapshot_json TEXT NOT NULL,
+      created_by TEXT NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL,
+      UNIQUE (assessment_id, version_number)
+    );
+    CREATE INDEX IF NOT EXISTS idx_assessment_versions_assessment
+      ON assessment_versions (assessment_id, version_number DESC);
     ALTER TABLE questions ADD COLUMN IF NOT EXISTS audience_json TEXT;
     ALTER TABLE submissions ADD COLUMN IF NOT EXISTS domain TEXT;
     ALTER TABLE submissions ADD COLUMN IF NOT EXISTS function_area TEXT;

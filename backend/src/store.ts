@@ -14,6 +14,7 @@ import type {
   EpicRefreshSetting,
   Project,
   ProjectFile,
+  AssessmentVersion,
   PublicUser,
   Question,
   QuestionType,
@@ -386,10 +387,11 @@ export async function listAssessmentsForUser(user: PublicUser): Promise<Assessme
        SELECT assessment_id, COUNT(*) AS cnt FROM submissions GROUP BY assessment_id
      ) c ON c.assessment_id = a.id
      LEFT JOIN users creator ON creator.id = a.created_by
-     WHERE ($1 = 'sme' AND a.status = 'published')
+     WHERE a.deleted_at IS NULL
+       AND (($1 = 'sme' AND a.status = 'published')
         OR ($1 = 'fde' AND (a.created_by = $2
              OR (creator.domain IS NOT NULL AND creator.domain = $3
-                 AND creator.function_area IS NOT NULL AND creator.function_area = $4)))
+                 AND creator.function_area IS NOT NULL AND creator.function_area = $4))))
      ORDER BY a.created_at DESC`,
     [user.role, user.id, user.domain ?? null, user.functionArea ?? null],
   )
@@ -509,7 +511,263 @@ export async function createAssessment(
   })
   const created = await getAssessmentById(id)
   if (!created) throw new Error('Failed to create assessment')
+  await createAssessmentVersion(id, 'Created', createdBy)
   return created
+}
+
+const ARCHIVE_RETENTION_DAYS = 30
+
+export async function purgeExpiredArchivedAssessments(): Promise<void> {
+  const cutoff = new Date(Date.now() - ARCHIVE_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString()
+  await pool.query('DELETE FROM assessments WHERE deleted_at IS NOT NULL AND deleted_at < $1', [
+    cutoff,
+  ])
+}
+
+export async function listArchivedAssessmentsForUser(
+  user: PublicUser,
+): Promise<AssessmentSummaryItem[]> {
+  const { rows } = await pool.query<AssessmentRow & { submission_count: number }>(
+    `SELECT a.*, COALESCE(c.cnt, 0)::int AS submission_count
+     FROM assessments a
+     LEFT JOIN (
+       SELECT assessment_id, COUNT(*) AS cnt FROM submissions GROUP BY assessment_id
+     ) c ON c.assessment_id = a.id
+     LEFT JOIN users creator ON creator.id = a.created_by
+     WHERE a.deleted_at IS NOT NULL
+       AND (a.created_by = $1
+         OR (creator.domain IS NOT NULL AND creator.domain = $2
+             AND creator.function_area IS NOT NULL AND creator.function_area = $3))
+     ORDER BY a.deleted_at DESC`,
+    [user.id, user.domain ?? null, user.functionArea ?? null],
+  )
+  if (rows.length === 0) return []
+  const { rows: questionRows } = await pool.query<QuestionRow>(
+    'SELECT * FROM questions WHERE assessment_id = ANY($1::text[]) ORDER BY assessment_id, sort_order',
+    [rows.map((row) => row.id)],
+  )
+  const questionsByAssessment = new Map<string, Question[]>()
+  for (const row of questionRows) {
+    const list = questionsByAssessment.get(row.assessment_id) ?? []
+    list.push(toQuestion(row))
+    questionsByAssessment.set(row.assessment_id, list)
+  }
+  return rows.map((row) => {
+    const full = toAssessment(row, questionsByAssessment.get(row.id) ?? [])
+    return {
+      ...full,
+      questionCount: full.questions.length,
+      submissionCount: Number(row.submission_count),
+      submittedByMe: false,
+    }
+  })
+}
+
+export async function archiveAssessment(id: string): Promise<void> {
+  await pool.query('UPDATE assessments SET deleted_at = $2 WHERE id = $1', [
+    id,
+    new Date().toISOString(),
+  ])
+}
+
+export async function restoreAssessment(id: string): Promise<void> {
+  await pool.query('UPDATE assessments SET deleted_at = NULL WHERE id = $1', [id])
+}
+
+export async function updateAssessmentProject(
+  id: string,
+  projectId: string | null,
+  projectName: string | null,
+): Promise<void> {
+  await pool.query('UPDATE assessments SET project_id = $2, project_name = $3 WHERE id = $1', [
+    id,
+    projectId,
+    projectName,
+  ])
+}
+
+export async function updateAssessmentAudience(
+  id: string,
+  audience: AudienceRule | null,
+): Promise<void> {
+  await pool.query('UPDATE assessments SET audience_json = $2 WHERE id = $1', [
+    id,
+    audienceJson(audience),
+  ])
+}
+
+export async function updateAssessmentStatus(
+  id: string,
+  status: AssessmentStatus,
+): Promise<void> {
+  await pool.query('UPDATE assessments SET status = $2 WHERE id = $1', [id, status])
+}
+
+export async function countSubmissions(assessmentId: string): Promise<number> {
+  const { rows } = await pool.query<{ c: string }>(
+    'SELECT COUNT(*) AS c FROM submissions WHERE assessment_id = $1',
+    [assessmentId],
+  )
+  return Number(rows[0]?.c ?? 0)
+}
+
+interface VersionRow {
+  id: string
+  assessment_id: string
+  version_number: number
+  label: string
+  snapshot_json: string
+  created_by: string
+  created_at: string
+}
+
+function toAssessmentVersion(row: VersionRow): AssessmentVersion {
+  return {
+    id: row.id,
+    assessmentId: row.assessment_id,
+    versionNumber: row.version_number,
+    label: row.label,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+  }
+}
+
+interface AssessmentSnapshot {
+  title: string
+  description: string
+  status: AssessmentStatus
+  projectId: string | null
+  projectName: string | null
+  audience: AudienceRule | null
+  adoStoryId: string | null
+  adoStoryTitle: string | null
+  adoSource: string | null
+  mdFileName: string | null
+  mdTitle: string | null
+  questions: {
+    id: string
+    type: QuestionType
+    text: string
+    options: string[]
+    audience: AudienceRule | null
+  }[]
+}
+
+export async function listAssessmentVersions(
+  assessmentId: string,
+): Promise<AssessmentVersion[]> {
+  const { rows } = await pool.query<VersionRow>(
+    'SELECT * FROM assessment_versions WHERE assessment_id = $1 ORDER BY version_number DESC',
+    [assessmentId],
+  )
+  return rows.map(toAssessmentVersion)
+}
+
+export async function createAssessmentVersion(
+  assessmentId: string,
+  label: string,
+  createdBy: string,
+): Promise<AssessmentVersion> {
+  const assessment = await getAssessmentById(assessmentId)
+  if (!assessment) throw new Error('Assessment not found for version snapshot')
+  const snapshot: AssessmentSnapshot = {
+    title: assessment.title,
+    description: assessment.description,
+    status: assessment.status,
+    projectId: assessment.projectId,
+    projectName: assessment.projectName,
+    audience: assessment.audience,
+    adoStoryId: assessment.adoStoryId,
+    adoStoryTitle: assessment.adoStoryTitle,
+    adoSource: assessment.adoSource,
+    mdFileName: assessment.mdFileName,
+    mdTitle: assessment.mdTitle,
+    questions: assessment.questions.map((question) => ({
+      id: question.id,
+      type: question.type,
+      text: question.text,
+      options: question.options,
+      audience: question.audience,
+    })),
+  }
+  const next = await pool.query<{ n: number }>(
+    'SELECT COALESCE(MAX(version_number), 0) + 1 AS n FROM assessment_versions WHERE assessment_id = $1',
+    [assessmentId],
+  )
+  const versionNumber = Number(next.rows[0]?.n ?? 1)
+  const { rows } = await pool.query<VersionRow>(
+    `INSERT INTO assessment_versions
+       (id, assessment_id, version_number, label, snapshot_json, created_by, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+    [
+      crypto.randomUUID(),
+      assessmentId,
+      versionNumber,
+      label,
+      JSON.stringify(snapshot),
+      createdBy,
+      new Date().toISOString(),
+    ],
+  )
+  return toAssessmentVersion(rows[0])
+}
+
+export async function restoreAssessmentVersion(
+  assessmentId: string,
+  versionId: string,
+  options: { allowProjectMove: boolean },
+): Promise<Assessment | undefined> {
+  const versionResult = await pool.query<VersionRow>(
+    'SELECT * FROM assessment_versions WHERE id = $1 AND assessment_id = $2',
+    [versionId, assessmentId],
+  )
+  const version = versionResult.rows[0]
+  if (!version) return undefined
+  const snapshot = JSON.parse(version.snapshot_json) as AssessmentSnapshot
+  const current = await getAssessmentById(assessmentId)
+  if (!current) return undefined
+  const projectId = options.allowProjectMove ? snapshot.projectId : current.projectId
+  const projectName = options.allowProjectMove ? snapshot.projectName : current.projectName
+  await withTransaction(async (client) => {
+    await client.query(
+      `UPDATE assessments
+       SET title = $2, description = $3, status = $4, audience_json = $5,
+           project_id = $6, project_name = $7,
+           ado_story_id = $8, ado_story_title = $9, ado_source = $10,
+           md_file_name = $11, md_title = $12
+       WHERE id = $1`,
+      [
+        assessmentId,
+        snapshot.title,
+        snapshot.description,
+        snapshot.status,
+        audienceJson(snapshot.audience),
+        projectId,
+        projectName,
+        snapshot.adoStoryId ?? null,
+        snapshot.adoStoryTitle ?? null,
+        snapshot.adoSource ?? null,
+        snapshot.mdFileName ?? null,
+        snapshot.mdTitle ?? null,
+      ],
+    )
+    await client.query('DELETE FROM questions WHERE assessment_id = $1', [assessmentId])
+    for (const [index, question] of snapshot.questions.entries()) {
+      await client.query(
+        'INSERT INTO questions (id, assessment_id, type, text, options_json, audience_json, sort_order) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [
+          question.id,
+          assessmentId,
+          question.type,
+          question.text,
+          JSON.stringify(question.options ?? []),
+          audienceJson(question.audience),
+          index,
+        ],
+      )
+    }
+  })
+  return getAssessmentById(assessmentId)
 }
 
 export async function hasSubmission(assessmentId: string, smeId: string): Promise<boolean> {

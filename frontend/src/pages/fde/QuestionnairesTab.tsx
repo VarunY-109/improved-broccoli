@@ -3,7 +3,13 @@ import {
   Alert,
   Box,
   Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  MenuItem,
   Stack,
+  TextField,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
@@ -11,10 +17,34 @@ import {
 import { useMemo, useState } from 'react'
 import { EmptyState, Metric, MonoLabel, Panel, Stamp } from '../../components/ui'
 import { deriveSignalBrief, verdictLabel } from '../../lib/analysis'
-import { audienceSummary, isEmptyAudience } from '../../lib/profileOptions'
+import {
+  archiveAssessment,
+  createAssessmentCheckpoint,
+  fetchArchivedAssessments,
+  fetchAssessmentVersions,
+  moveAssessmentProject,
+  restoreAssessment,
+  restoreAssessmentVersion,
+  updateAssessmentAudience,
+  updateAssessmentStatus,
+} from '../../lib/api'
+import {
+  audienceSummary,
+  emptyAudience,
+  isEmptyAudience,
+  normalizeAudience,
+} from '../../lib/profileOptions'
 import type { SignalVerdict } from '../../lib/analysis'
 import { colors, fonts } from '../../theme'
-import type { Assessment, AssessmentSummary } from '../../types'
+import type {
+  Assessment,
+  AssessmentSummary,
+  AssessmentVersion,
+  AudienceRule,
+  Project,
+  PublicUser,
+} from '../../types'
+import { AudiencePicker } from './AudiencePicker'
 import { SignalBrief } from './SignalBrief'
 
 type SegmentView = 'overall' | 'experience' | 'ai' | 'domain' | 'function' | 'region'
@@ -30,6 +60,9 @@ export function QuestionnairesTab({
   error,
   onSelect,
   onNew,
+  users,
+  projects,
+  onReload,
 }: {
   assessments: Assessment[]
   summary: AssessmentSummary | null
@@ -37,8 +70,206 @@ export function QuestionnairesTab({
   error: string
   onSelect: (id: string) => void
   onNew: () => void
+  users: PublicUser[]
+  projects: Project[]
+  onReload: (id?: string | null) => Promise<void>
 }) {
   const [segmentView, setSegmentView] = useState<SegmentView>('overall')
+  const [notice, setNotice] = useState('')
+  const [actionError, setActionError] = useState('')
+
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [versions, setVersions] = useState<AssessmentVersion[]>([])
+  const [versionsLoading, setVersionsLoading] = useState(false)
+  const [versionsError, setVersionsError] = useState('')
+  const [busyAction, setBusyAction] = useState('')
+
+  const [audienceOpen, setAudienceOpen] = useState(false)
+  const [audienceDraft, setAudienceDraft] = useState<AudienceRule>(() => emptyAudience())
+
+  const [moveOpen, setMoveOpen] = useState(false)
+  const [moveProjectId, setMoveProjectId] = useState('')
+
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const [archivedView, setArchivedView] = useState(false)
+  const [archived, setArchived] = useState<Assessment[]>([])
+  const [archivedLoading, setArchivedLoading] = useState(false)
+  const [archivedError, setArchivedError] = useState('')
+
+  async function loadVersions(id: string) {
+    setVersionsLoading(true)
+    setVersionsError('')
+    try {
+      setVersions(await fetchAssessmentVersions(id))
+    } catch (loadError) {
+      setVersionsError(loadError instanceof Error ? loadError.message : 'Could not load history')
+    } finally {
+      setVersionsLoading(false)
+    }
+  }
+
+  async function openHistory() {
+    if (!summary) return
+    setHistoryOpen(true)
+    setNotice('')
+    await loadVersions(summary.assessment.id)
+  }
+
+  async function handleSaveCheckpoint() {
+    if (!summary) return
+    setBusyAction('checkpoint')
+    setVersionsError('')
+    try {
+      await createAssessmentCheckpoint(summary.assessment.id, 'Manual checkpoint')
+      await loadVersions(summary.assessment.id)
+      setNotice('Checkpoint saved.')
+    } catch (saveError) {
+      setVersionsError(saveError instanceof Error ? saveError.message : 'Could not save checkpoint')
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  async function handleRestoreVersion(version: AssessmentVersion) {
+    if (!summary) return
+    setBusyAction('restore-' + version.id)
+    setVersionsError('')
+    try {
+      await restoreAssessmentVersion(summary.assessment.id, version.id)
+      await loadVersions(summary.assessment.id)
+      await onReload(summary.assessment.id)
+      setNotice('Restored version v' + version.versionNumber + ' (' + version.label + ').')
+    } catch (restoreError) {
+      setVersionsError(
+        restoreError instanceof Error ? restoreError.message : 'Could not restore version',
+      )
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  function openAudienceDialog() {
+    if (!summary) return
+    setAudienceDraft(
+      summary.assessment.audience
+        ? { ...emptyAudience(), ...summary.assessment.audience }
+        : emptyAudience(),
+    )
+    setActionError('')
+    setAudienceOpen(true)
+  }
+
+  async function handleSaveAudience() {
+    if (!summary) return
+    setBusyAction('audience')
+    setActionError('')
+    try {
+      await updateAssessmentAudience(summary.assessment.id, normalizeAudience(audienceDraft))
+      await onReload(summary.assessment.id)
+      setAudienceOpen(false)
+      setNotice('Audience updated — a checkpoint of the previous version was saved.')
+    } catch (saveError) {
+      setActionError(saveError instanceof Error ? saveError.message : 'Could not update audience')
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  function openMoveDialog() {
+    if (!summary) return
+    setMoveProjectId(summary.assessment.projectId ?? '')
+    setActionError('')
+    setMoveOpen(true)
+  }
+
+  async function handleMoveProject() {
+    if (!summary || !moveProjectId) return
+    setBusyAction('move')
+    setActionError('')
+    try {
+      await moveAssessmentProject(summary.assessment.id, moveProjectId)
+      await onReload(summary.assessment.id)
+      setMoveOpen(false)
+      setNotice('Questionnaire moved to the new project.')
+    } catch (moveError) {
+      setActionError(moveError instanceof Error ? moveError.message : 'Could not move project')
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  async function handleToggleStatus() {
+    if (!summary) return
+    const nextStatus = summary.assessment.status === 'published' ? 'draft' : 'published'
+    setBusyAction('status')
+    setActionError('')
+    try {
+      await updateAssessmentStatus(summary.assessment.id, nextStatus)
+      await onReload(summary.assessment.id)
+      setNotice(
+        nextStatus === 'draft'
+          ? 'Reverted to draft — SMEs can no longer see it. Existing responses are kept.'
+          : 'Published — matching SMEs can see it again.',
+      )
+    } catch (statusError) {
+      setActionError(statusError instanceof Error ? statusError.message : 'Could not change status')
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  async function handleArchive() {
+    if (!summary) return
+    setBusyAction('archive')
+    setActionError('')
+    try {
+      await archiveAssessment(summary.assessment.id)
+      setArchiveOpen(false)
+      await onReload(null)
+      setNotice('Archived — restorable from Archived for 30 days.')
+    } catch (archiveError) {
+      setActionError(archiveError instanceof Error ? archiveError.message : 'Could not archive')
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  async function loadArchived() {
+    setArchivedLoading(true)
+    setArchivedError('')
+    try {
+      setArchived(await fetchArchivedAssessments())
+    } catch (loadError) {
+      setArchivedError(
+        loadError instanceof Error ? loadError.message : 'Could not load archived questionnaires',
+      )
+    } finally {
+      setArchivedLoading(false)
+    }
+  }
+
+  async function toggleArchivedView() {
+    const next = !archivedView
+    setArchivedView(next)
+    if (next) await loadArchived()
+  }
+
+  async function handleRestoreArchived(item: Assessment) {
+    setBusyAction('restore-archive-' + item.id)
+    setArchivedError('')
+    try {
+      await restoreAssessment(item.id)
+      await loadArchived()
+      await onReload()
+      setNotice('Restored "' + item.title + '" from the archive.')
+    } catch (restoreError) {
+      setArchivedError(
+        restoreError instanceof Error ? restoreError.message : 'Could not restore questionnaire',
+      )
+    } finally {
+      setBusyAction('')
+    }
+  }
   const brief = useMemo(() => (summary ? deriveSignalBrief(summary) : null), [summary])
 
   const verdictColors: Record<SignalVerdict, string> = {
@@ -170,12 +401,71 @@ export function QuestionnairesTab({
               gap: 2,
             }}
           >
-            <Typography sx={{ fontSize: 14, fontWeight: 600 }}>All questionnaires</Typography>
-            <MonoLabel sx={{ fontSize: 9.5 }}>
-              {isLoading ? '…' : assessments.length + ' total'}
-            </MonoLabel>
+            <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
+              {archivedView ? 'Archived questionnaires' : 'All questionnaires'}
+            </Typography>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <MonoLabel sx={{ fontSize: 9.5 }}>
+                {isLoading
+                  ? '…'
+                  : archivedView
+                    ? archived.length + ' archived'
+                    : assessments.length + ' total'}
+              </MonoLabel>
+              <Button size="small" variant="text" onClick={() => void toggleArchivedView()}>
+                {archivedView ? 'Back to active' : 'Archived'}
+              </Button>
+            </Stack>
           </Box>
-          {isLoading ? (
+          {archivedView ? (
+            <Box sx={{ px: 2.25, py: 1.5 }}>
+              {archivedError ? (
+                <Alert severity="error" sx={{ mb: 1.5 }}>
+                  {archivedError}
+                </Alert>
+              ) : null}
+              {archivedLoading ? (
+                <MonoLabel>Loading archived…</MonoLabel>
+              ) : archived.length === 0 ? (
+                <Typography sx={{ fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}>
+                  Nothing archived. Archived questionnaires stay restorable for 30 days.
+                </Typography>
+              ) : (
+                <Stack spacing={1}>
+                  {archived.map((item) => (
+                    <Box
+                      key={item.id}
+                      sx={{
+                        border: '1px solid ' + colors.borderSoft,
+                        bgcolor: colors.surfaceSubtle,
+                        px: 1.25,
+                        py: 1,
+                      }}
+                    >
+                      <Typography sx={{ fontSize: 13, fontWeight: 600, color: colors.ink }}>
+                        {item.title}
+                      </Typography>
+                      <Typography sx={{ mt: 0.25, fontSize: 11.5, color: 'text.secondary' }}>
+                        {item.questionCount} questions · {item.submissionCount} responses ·{' '}
+                        {item.projectName ?? 'Unassigned'}
+                      </Typography>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        sx={{ mt: 0.75 }}
+                        disabled={busyAction === 'restore-archive-' + item.id}
+                        onClick={() => void handleRestoreArchived(item)}
+                      >
+                        {busyAction === 'restore-archive-' + item.id
+                          ? 'Restoring…'
+                          : 'Restore questionnaire'}
+                      </Button>
+                    </Box>
+                  ))}
+                </Stack>
+              )}
+            </Box>
+          ) : isLoading ? (
             <Box sx={{ px: 2.25, py: 4 }}>
               <MonoLabel>Loading questionnaires…</MonoLabel>
             </Box>
@@ -394,6 +684,66 @@ export function QuestionnairesTab({
                   </Box>
                 </Box>
               </Box>
+
+              <Box
+                sx={{
+                  px: { xs: 2.25, md: 3 },
+                  py: 1.25,
+                  borderTop: '1px solid ' + colors.borderSoft,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1,
+                  flexWrap: 'wrap',
+                  rowGap: 1,
+                }}
+              >
+                <Button size="small" variant="outlined" onClick={() => void openHistory()}>
+                  History &amp; checkpoints
+                </Button>
+                <Button size="small" variant="outlined" onClick={openAudienceDialog}>
+                  Edit audience
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={openMoveDialog}
+                  disabled={summary.totalSubmissions > 0}
+                  title={
+                    summary.totalSubmissions > 0
+                      ? 'Cannot move after SME responses exist — archive and recreate instead'
+                      : 'Move to another project'
+                  }
+                >
+                  Move project
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={busyAction === 'status'}
+                  onClick={() => void handleToggleStatus()}
+                >
+                  {summary.assessment.status === 'published' ? 'Revert to draft' : 'Publish'}
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="error"
+                  onClick={() => setArchiveOpen(true)}
+                >
+                  Archive
+                </Button>
+              </Box>
+
+              {notice ? (
+                <Alert severity="success" sx={{ mx: { xs: 2.25, md: 3 }, mt: 1.5 }}>
+                  {notice}
+                </Alert>
+              ) : null}
+              {actionError ? (
+                <Alert severity="error" sx={{ mx: { xs: 2.25, md: 3 }, mt: 1.5 }}>
+                  {actionError}
+                </Alert>
+              ) : null}
 
               <Box sx={{ px: { xs: 2.25, md: 3 }, pt: 2.5 }}>
                 <SignalBrief summary={summary} />
@@ -925,6 +1275,184 @@ export function QuestionnairesTab({
           )}
         </Panel>
       </Box>
+
+      <Dialog open={historyOpen} onClose={() => setHistoryOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontFamily: fonts.display, fontWeight: 600, fontSize: 20 }}>
+          Version history &amp; checkpoints
+        </DialogTitle>
+        <DialogContent dividers>
+          {versionsError ? (
+            <Alert severity="error" sx={{ mb: 1.5 }}>
+              {versionsError}
+            </Alert>
+          ) : null}
+          <Stack
+            direction="row"
+            sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}
+          >
+            <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+              Every publish, project move, audience edit, archive and restore saves a checkpoint.
+            </Typography>
+            <Button
+              size="small"
+              variant="outlined"
+              disabled={busyAction === 'checkpoint'}
+              onClick={() => void handleSaveCheckpoint()}
+            >
+              {busyAction === 'checkpoint' ? 'Saving…' : 'Save checkpoint'}
+            </Button>
+          </Stack>
+          {versionsLoading ? (
+            <MonoLabel>Loading history…</MonoLabel>
+          ) : versions.length === 0 ? (
+            <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+              No checkpoints yet.
+            </Typography>
+          ) : (
+            <Stack spacing={1}>
+              {versions.map((version) => (
+                <Box
+                  key={version.id}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 1.5,
+                    border: '1px solid ' + colors.borderSoft,
+                    bgcolor: colors.surfaceSubtle,
+                    px: 1.5,
+                    py: 1,
+                  }}
+                >
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ fontSize: 13, fontWeight: 600, color: colors.ink }}>
+                      v{version.versionNumber} · {version.label}
+                    </Typography>
+                    <MonoLabel sx={{ fontSize: 8.5 }}>
+                      {new Date(version.createdAt).toLocaleString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </MonoLabel>
+                  </Box>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    disabled={busyAction === 'restore-' + version.id}
+                    onClick={() => void handleRestoreVersion(version)}
+                    sx={{ flexShrink: 0 }}
+                  >
+                    {busyAction === 'restore-' + version.id ? 'Restoring…' : 'Restore'}
+                  </Button>
+                </Box>
+              ))}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setHistoryOpen(false)}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={audienceOpen} onClose={() => setAudienceOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontFamily: fonts.display, fontWeight: 600, fontSize: 20 }}>
+          Edit audience
+        </DialogTitle>
+        <DialogContent dividers>
+          {actionError ? (
+            <Alert severity="error" sx={{ mb: 1.5 }}>
+              {actionError}
+            </Alert>
+          ) : null}
+          <AudiencePicker value={audienceDraft} onChange={setAudienceDraft} users={users} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAudienceOpen(false)} disabled={busyAction === 'audience'}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => void handleSaveAudience()}
+            disabled={busyAction === 'audience'}
+          >
+            {busyAction === 'audience' ? 'Saving…' : 'Save audience'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontFamily: fonts.display, fontWeight: 600, fontSize: 20 }}>
+          Move to another project
+        </DialogTitle>
+        <DialogContent dividers>
+          {actionError ? (
+            <Alert severity="error" sx={{ mb: 1.5 }}>
+              {actionError}
+            </Alert>
+          ) : null}
+          <Typography sx={{ mb: 1.5, fontSize: 12.5, lineHeight: 1.6, color: 'text.secondary' }}>
+            Only questionnaires with zero SME responses can be moved. A checkpoint is saved first.
+          </Typography>
+          <TextField
+            select
+            fullWidth
+            size="small"
+            label="Project"
+            value={moveProjectId}
+            onChange={(event) => setMoveProjectId(event.target.value)}
+          >
+            {projects.map((project) => (
+              <MenuItem key={project.id} value={project.id}>
+                {project.name}
+              </MenuItem>
+            ))}
+          </TextField>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setMoveOpen(false)} disabled={busyAction === 'move'}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => void handleMoveProject()}
+            disabled={!moveProjectId || busyAction === 'move'}
+          >
+            {busyAction === 'move' ? 'Moving…' : 'Move questionnaire'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={archiveOpen} onClose={() => setArchiveOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontFamily: fonts.display, fontWeight: 600, fontSize: 20 }}>
+          Archive questionnaire?
+        </DialogTitle>
+        <DialogContent dividers>
+          {actionError ? (
+            <Alert severity="error" sx={{ mb: 1.5 }}>
+              {actionError}
+            </Alert>
+          ) : null}
+          <Typography sx={{ fontSize: 13, lineHeight: 1.65, color: 'text.secondary' }}>
+            SMEs will no longer see “{summary?.assessment.title}”. You can restore it from the
+            Archived list within 30 days — responses and history are kept.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setArchiveOpen(false)} disabled={busyAction === 'archive'}>
+            Cancel
+          </Button>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={() => void handleArchive()}
+            disabled={busyAction === 'archive'}
+          >
+            {busyAction === 'archive' ? 'Archiving…' : 'Archive'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   )
 }

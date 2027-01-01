@@ -36,6 +36,17 @@ import type { AttachedStory, FdeTab } from './fde/types'
 const emptyQuestion: QuestionDraft = { type: 'statement', text: '', optionsText: '' }
 const ACTIVE_PROJECT_STORAGE_KEY = 'expert-signal-active-project'
 
+interface DraftCheckpoint {
+  id: string
+  label: string
+  at: string
+  title: string
+  description: string
+  questions: QuestionDraft[]
+  attachedStory: AttachedStory | null
+  audience: AudienceRule
+}
+
 export function FdeDashboard() {
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -60,6 +71,7 @@ export function FdeDashboard() {
   const [generateError, setGenerateError] = useState('')
   const [generateSuccess, setGenerateSuccess] = useState('')
   const [attachedStory, setAttachedStory] = useState<AttachedStory | null>(null)
+  const [draftHistory, setDraftHistory] = useState<DraftCheckpoint[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [activeProjectId, setActiveProjectId] = useState<string | null>(() => {
     try {
@@ -135,6 +147,32 @@ export function FdeDashboard() {
         questionIndex === index ? { ...question, ...patch } : question,
       ),
     )
+  }
+
+  function captureDraftCheckpoint(label: string) {
+    const snapshot: DraftCheckpoint = {
+      id: crypto.randomUUID(),
+      label,
+      at: new Date().toISOString(),
+      title,
+      description,
+      questions: questions.map((question) => ({ ...question })),
+      attachedStory,
+      audience,
+    }
+    setDraftHistory((current) => [snapshot, ...current].slice(0, 12))
+  }
+
+  function restoreDraftCheckpoint(id: string) {
+    const checkpoint = draftHistory.find((item) => item.id === id)
+    if (!checkpoint) return
+    setTitle(checkpoint.title)
+    setDescription(checkpoint.description)
+    setQuestions(checkpoint.questions.map((question) => ({ ...question })))
+    setAttachedStory(checkpoint.attachedStory)
+    setAudience(checkpoint.audience)
+    setGenerateError('')
+    setGenerateSuccess('Restored draft checkpoint "' + checkpoint.label + '".')
   }
 
   function applyDraft(draft: GeneratedQuestionnaireDraft) {
@@ -255,6 +293,7 @@ export function FdeDashboard() {
     setIsGeneratingAi(true)
     try {
       const result = await generateQuestionnaireDraft(processTitle.trim(), processContext.trim())
+      captureDraftCheckpoint('Before AI draft')
       applyDraft(result.draft)
       setGenerateSuccess(
         'Draft loaded into the form (' +
@@ -288,6 +327,7 @@ export function FdeDashboard() {
     setIsGeneratingStory(true)
     try {
       const result = await generateQuestionnaireFromStory(attachedStory.id)
+      captureDraftCheckpoint('Before story draft')
       applyDraft(result.draft)
       setGenerateSuccess(
         'Draft from story #' +
@@ -342,6 +382,29 @@ export function FdeDashboard() {
     setGenerateSuccess('')
     setAiError('')
     setAiReply('')
+    setDraftHistory([])
+  }
+
+  function handleMoveDraftProject(projectId: string) {
+    if (!projects.some((project) => project.id === projectId)) return
+    if (projectId === activeProjectId) return
+    // Deliberate move from the pre-publish review: keep the draft intact.
+    setActiveProjectId(projectId)
+  }
+
+  async function refreshAfterMutation(id?: string | null) {
+    try {
+      setAssessments(await fetchAssessments())
+    } catch {
+      // Keep the current list if refresh fails.
+    }
+    if (id === null) {
+      setSummary(null)
+    } else if (id) {
+      await openSummary(id)
+    } else if (summary) {
+      await openSummary(summary.assessment.id)
+    }
   }
 
   function handleSelectProject(project: Project | null) {
@@ -512,6 +575,9 @@ export function FdeDashboard() {
             error={activeTab === 'questionnaires' ? error : ''}
             onSelect={(id) => void openSummary(id)}
             onNew={() => selectTab('create')}
+            users={users}
+            projects={projects}
+            onReload={refreshAfterMutation}
           />
         </Box>
 
@@ -557,6 +623,15 @@ export function FdeDashboard() {
                 checklist: launchChecklist,
                 attachedStory,
                 project: activeProject,
+                projects,
+                draftHistory: draftHistory.map((item) => ({
+                  id: item.id,
+                  label: item.label,
+                  at: item.at,
+                })),
+                onRestoreCheckpoint: restoreDraftCheckpoint,
+                onSaveCheckpoint: () => captureDraftCheckpoint('Manual checkpoint'),
+                onMoveDraftProject: handleMoveDraftProject,
                 audience,
                 onAudienceChange: setAudience,
                 users,
