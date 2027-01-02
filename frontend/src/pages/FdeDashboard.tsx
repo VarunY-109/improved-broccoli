@@ -137,7 +137,16 @@ export function FdeDashboard() {
     try {
       setSummary(await fetchSummary(id))
     } catch (summaryError) {
-      setError(summaryError instanceof Error ? summaryError.message : 'Could not load responses')
+      const message =
+        summaryError instanceof Error ? summaryError.message : 'Could not load responses'
+      if (/not found/i.test(message)) {
+        // Stale id (e.g. data was re-seeded): refresh the list and clear selection.
+        setSummary(null)
+        setAssessments(await fetchAssessments().catch(() => []))
+        setError('That questionnaire no longer exists — the list has been refreshed.')
+      } else {
+        setError(message)
+      }
     }
   }
 
