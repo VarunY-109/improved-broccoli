@@ -1,3 +1,4 @@
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import KeyIcon from '@mui/icons-material/Key'
 import Person2OutlinedIcon from '@mui/icons-material/Person2Outlined'
@@ -12,7 +13,6 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
-  IconButton,
   Menu,
   MenuItem,
   Stack,
@@ -70,153 +70,243 @@ export function AppHeader() {
           bgcolor: colors.surface,
           backgroundImage: 'none',
           color: colors.ink,
-          borderBottom: '1px solid',
-          borderColor: colors.ink,
+          borderBottom: '1px solid ' + colors.ink,
+          boxShadow: 'none',
           zIndex: (theme) => theme.zIndex.appBar,
+          '&::before': {
+            content: '""',
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 3,
+            background: colors.spruce,
+          },
         }}
       >
         <Toolbar
           disableGutters
           sx={{
-            maxWidth: 1280,
+            maxWidth: 1440,
             width: '100%',
             mx: 'auto',
-            px: { xs: 2, md: 4 },
-            minHeight: { xs: 56, md: 60 },
-            gap: { xs: 1.5, md: 2.5 },
+            px: { xs: 2, md: 3 },
+            minHeight: { xs: 58, md: 64 },
+            gap: { xs: 1.5, md: 2 },
           }}
         >
           <Stack
             direction="row"
-            spacing={1.25}
+            spacing={1.5}
             sx={{ alignItems: 'center', flexGrow: 1, minWidth: 0 }}
           >
-            <SignalMark size={30} />
-            <Box sx={{ minWidth: 0 }}>
-              <Typography
-                sx={{
-                  fontFamily: fonts.display,
-                  fontSize: 21,
-                  fontWeight: 600,
-                  lineHeight: 1,
-                  letterSpacing: '-0.025em',
-                  color: colors.ink,
-                }}
-              >
-                Expert<span style={{ color: colors.brand, fontStyle: 'italic' }}>Signal</span>
-              </Typography>
-              <MonoLabel
-                sx={{
-                  display: { xs: 'none', sm: 'block' },
-                  fontSize: 8.5,
-                  letterSpacing: '0.1em',
-                  color: 'text.secondary',
-                  mt: 0.2,
-                }}
-              >
-                Private expert research
-              </MonoLabel>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1.25,
+                textDecoration: 'none',
+                cursor: 'pointer',
+                minWidth: 0,
+              }}
+              onClick={() => navigate(user.role === 'fde' ? '/fde' : '/sme')}
+              role="link"
+              aria-label="ExpertSignal home"
+            >
+              <SignalMark size={34} />
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  sx={{
+                    fontFamily: fonts.display,
+                    fontSize: 22,
+                    fontWeight: 600,
+                    lineHeight: 1,
+                    letterSpacing: '-0.03em',
+                    color: colors.ink,
+                  }}
+                >
+                  Expert<span style={{ color: colors.brand, fontStyle: 'italic' }}>Signal</span>
+                </Typography>
+                <MonoLabel
+                  sx={{
+                    display: { xs: 'none', sm: 'block' },
+                    fontSize: 8,
+                    letterSpacing: '0.13em',
+                    color: 'text.secondary',
+                    mt: 0.35,
+                  }}
+                >
+                  Private expert research
+                </MonoLabel>
+              </Box>
             </Box>
 
             <Box
               aria-hidden
               sx={{
-                display: { xs: 'none', lg: 'block' },
+                display: { xs: 'none', md: 'block' },
                 width: '1px',
-                height: 24,
-                bgcolor: colors.borderSoft,
-                mx: 0.5,
+                height: 28,
+                bgcolor: colors.border,
+                ml: 0.75,
+                flexShrink: 0,
               }}
             />
 
             <Stack
               direction="row"
-              spacing={1}
-              sx={{ display: { xs: 'none', lg: 'flex' }, alignItems: 'center', minWidth: 0 }}
+              spacing={1.25}
+              sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', minWidth: 0 }}
             >
               <Box
                 sx={{
-                  px: 0.9,
-                  py: 0.2,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 0.75,
+                  px: 1,
+                  py: 0.3,
                   borderRadius: '2px',
-                  bgcolor: colors.spruce,
-                  color: '#faf7ee',
+                  border: '1px solid ' + colors.spruce,
+                  color: colors.spruceDark,
+                  bgcolor: colors.spruceSoft,
                   fontFamily: fonts.mono,
-                  fontSize: 10,
-                  fontWeight: 500,
-                  letterSpacing: '0.08em',
+                  fontSize: 9.5,
+                  fontWeight: 600,
+                  letterSpacing: '0.1em',
                   textTransform: 'uppercase',
                   flexShrink: 0,
                 }}
               >
-                {user.role}
+                <Box
+                  aria-hidden
+                  sx={{ width: 5, height: 5, borderRadius: '50%', bgcolor: colors.spruce }}
+                />
+                {user.role === 'fde' ? 'FDE workspace' : 'SME workspace'}
               </Box>
-              <Typography noWrap sx={{ fontSize: 12.5, color: 'text.secondary', maxWidth: 320 }}>
+              <Typography
+                noWrap
+                sx={{
+                  fontSize: 12.5,
+                  color: 'text.secondary',
+                  maxWidth: 340,
+                  display: { xs: 'none', lg: 'block' },
+                }}
+              >
                 {user.role === 'fde'
-                  ? 'Questionnaire studio and segmented signal'
-                  : 'Your interview, nobody else’s answers'}
+                  ? 'Context · Create · Segmented signal'
+                  : 'Private interview · Nobody else’s answers'}
               </Typography>
             </Stack>
           </Stack>
 
-          <Stack direction="row" spacing={{ xs: 1, sm: 1.5 }} sx={{ alignItems: 'center' }}>
-            <Stack spacing={0.1} sx={{ display: { xs: 'none', md: 'flex' }, textAlign: 'right' }}>
-              <Typography
-                sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.2, color: colors.ink }}
-              >
-                {user.name}
-              </Typography>
-              <Typography sx={{ fontSize: 11.5, lineHeight: 1.3, color: 'text.secondary' }}>
-                {user.title}
-              </Typography>
-            </Stack>
+          <Stack direction="row" spacing={{ xs: 1, sm: 1.25 }} sx={{ alignItems: 'center' }}>
             <Button
               size="small"
               variant="outlined"
-              startIcon={<KeyIcon sx={{ fontSize: 16 }} />}
+              startIcon={<KeyIcon sx={{ fontSize: 15 }} />}
               onClick={() => setMcpOpen(true)}
-              sx={{ minHeight: 32, px: 1.25, whiteSpace: 'nowrap' }}
+              sx={{
+                minHeight: 34,
+                px: 1.4,
+                borderRadius: '3px',
+                borderColor: colors.border,
+                color: colors.slate,
+                fontSize: 12,
+                whiteSpace: 'nowrap',
+                '&:hover': {
+                  borderColor: colors.brand,
+                  color: colors.brand,
+                  bgcolor: colors.brandSoft,
+                },
+              }}
             >
               MCP keys
             </Button>
             <ThemeModeToggle />
-            <IconButton
-              aria-label="Log out"
-              onClick={handleLogout}
+            <Box
+              aria-hidden
               sx={{
-                color: 'text.secondary',
-                border: '1px solid',
-                borderColor: colors.borderSoft,
-                bgcolor: colors.surface,
-                '&:hover': {
-                  color: colors.ink,
-                  bgcolor: colors.surfaceTint,
-                  borderColor: colors.border,
-                },
+                display: { xs: 'none', sm: 'block' },
+                width: '1px',
+                height: 26,
+                bgcolor: colors.borderSoft,
+                mx: 0.25,
               }}
-            >
-              <LogoutIcon fontSize="small" />
-            </IconButton>
-            <IconButton
+            />
+            <Box
+              component="button"
+              type="button"
               aria-label="Profile menu"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               onClick={openProfileMenu}
-              sx={{ p: 0.25, borderRadius: '50%' }}
+              sx={{
+                all: 'unset',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1.1,
+                px: 1,
+                py: 0.6,
+                border: '1px solid ' + colors.borderSoft,
+                borderRadius: '3px',
+                bgcolor: colors.surfaceSubtle,
+                transition: 'background-color 140ms ease, border-color 140ms ease',
+                '&:hover': { bgcolor: colors.surfaceTint, borderColor: colors.border },
+                '&:focus-visible': {
+                  outline: '2px solid',
+                  outlineColor: colors.brand,
+                  outlineOffset: 2,
+                },
+              }}
             >
               <Avatar
                 sx={{
-                  width: 34,
-                  height: 34,
-                  bgcolor: colors.spruceSoft,
-                  color: colors.spruceDark,
-                  fontSize: 12,
+                  width: 30,
+                  height: 30,
+                  bgcolor: colors.spruce,
+                  color: '#faf7ee',
+                  fontSize: 11,
                   fontWeight: 600,
+                  borderRadius: '2px',
                 }}
               >
                 {getInitials(user.name)}
               </Avatar>
-            </IconButton>
+              <Box
+                sx={{
+                  display: { xs: 'none', sm: 'block' },
+                  textAlign: 'left',
+                  minWidth: 0,
+                }}
+              >
+                <Typography
+                  sx={{
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    lineHeight: 1.2,
+                    color: colors.ink,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {user.name}
+                </Typography>
+                <Typography
+                  sx={{
+                    fontSize: 10.5,
+                    lineHeight: 1.25,
+                    color: 'text.secondary',
+                    whiteSpace: 'nowrap',
+                    maxWidth: 150,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {user.title}
+                </Typography>
+              </Box>
+              <ExpandMoreIcon sx={{ fontSize: 18, color: colors.muted, flexShrink: 0 }} />
+            </Box>
           </Stack>
         </Toolbar>
       </AppBar>
