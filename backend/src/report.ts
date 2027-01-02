@@ -35,6 +35,10 @@ export interface AssessmentSummaryPayload {
   submissionsByExperience: {
     yearsExperience: number
     aiToolExperience: string
+    domain?: string | null
+    functionArea?: string | null
+    region?: string | null
+    site?: string | null
     submittedAt: string
   }[]
 }
@@ -177,6 +181,10 @@ export async function buildAssessmentSummary(
     submissionsByExperience: submissions.map((submission) => ({
       yearsExperience: submission.yearsExperience,
       aiToolExperience: submission.aiToolExperience,
+      domain: submission.domain,
+      functionArea: submission.functionArea,
+      region: submission.region,
+      site: submission.site,
       submittedAt: submission.submittedAt,
     })),
   }

@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { requireAuth, requireRole } from '../auth'
-import { generateBiasInsights } from '../ai'
+import { generateBiasInsights, generateResponseOverview } from '../ai'
 import { HttpError } from '../errors'
 import { analyzeAssessment, buildAssessmentSummary, deriveSignalBrief } from '../report'
 import {
@@ -16,14 +16,17 @@ import {
 import {
   archiveAssessment,
   clearAssessmentProgress,
+  countCompletedVoiceSessions,
   countSubmissions,
   createAssessment,
   createAssessmentVersion,
   createSubmission,
   findUserById,
   getAssessmentAiInsights,
+  getAssessmentAiOverview,
   listArchivedAssessmentsForUser,
   setAssessmentAiInsights,
+  setAssessmentAiOverview,
   listAssessmentVersions,
   purgeExpiredArchivedAssessments,
   restoreAssessment,
@@ -37,13 +40,12 @@ import {
   hasSubmission,
   listAssessmentsForUser,
   listSubmissions,
-  listVoiceEvidenceQuotes,
   listVoicePerspectives,
   saveAssessmentDraft,
   toPublicUser,
   visibleQuestionsForSme,
 } from '../store'
-import type { Assessment, AudienceRule, Project, PublicUser, Question, Submission } from '../types'
+import type { Assessment, AudienceRule, Project, PublicUser } from '../types'
 
 const audienceSchema = z
   .object({
@@ -254,138 +256,6 @@ assessmentsRouter.post('/:id/submit', requireRole('sme'), async (req, res, next)
   }
 })
 
-interface SegmentSummary {
-  label: string
-  total: number
-  distribution: { label: string; count: number }[]
-  average: number | null
-  agreePercent: number | null
-}
-
-interface QuestionSummary {
-  question: Question
-  total: number
-  distribution: { label: string; count: number }[]
-  average: number | null
-  agreePercent: number | null
-  rationales: string[]
-  segments: {
-    byExperience: SegmentSummary[]
-    byAiExperience: SegmentSummary[]
-    byDomain: SegmentSummary[]
-    byFunction: SegmentSummary[]
-    byRegion: SegmentSummary[]
-  }
-}
-
-function summarizeQuestionBase(
-  question: Question,
-  submissions: Submission[],
-): Omit<QuestionSummary, 'segments' | 'rationales'> {
-  const values = submissions
-    .map((submission) => submission.answers[question.id])
-    .filter((value) => value !== undefined)
-  if (question.type === 'mcq') {
-    return {
-      question,
-      total: values.length,
-      distribution: question.options.map((option) => ({
-        label: option,
-        count: values.filter((value) => value === option).length,
-      })),
-      average: null,
-      agreePercent: null,
-    }
-  }
-  const numericValues = values.map(Number)
-  const agreeCount = numericValues.filter((value) => value >= 4).length
-  return {
-    question,
-    total: values.length,
-    distribution: [1, 2, 3, 4, 5].map((score) => ({
-      label: String(score),
-      count: numericValues.filter((value) => value === score).length,
-    })),
-    average:
-      numericValues.length > 0
-        ? Math.round(
-            (numericValues.reduce((sum, value) => sum + value, 0) / numericValues.length) * 100,
-          ) / 100
-        : null,
-    agreePercent:
-      numericValues.length > 0 ? Math.round((agreeCount / numericValues.length) * 100) : null,
-  }
-}
-
-function distinctSegments(
-  question: Question,
-  submissions: Submission[],
-  pick: (submission: Submission) => string | null,
-  preferredOrder: readonly string[],
-): SegmentSummary[] {
-  const present = new Set(submissions.map(pick).filter((value): value is string => Boolean(value)))
-  const labels = [
-    ...preferredOrder.filter((label) => present.has(label)),
-    ...[...present].filter((label) => !preferredOrder.includes(label as never)),
-  ]
-  return labels.map((label) => {
-    const subset = submissions.filter((submission) => pick(submission) === label)
-    const result = summarizeQuestionBase(question, subset)
-    return {
-      label,
-      total: result.total,
-      distribution: result.distribution,
-      average: result.average,
-      agreePercent: result.agreePercent,
-    }
-  })
-}
-
-function summarizeWithSegments(question: Question, submissions: Submission[]): QuestionSummary {
-  const base = summarizeQuestionBase(question, submissions)
-  const segment = (label: string, subset: Submission[]): SegmentSummary => {
-    const result = summarizeQuestionBase(question, subset)
-    return {
-      label,
-      total: result.total,
-      distribution: result.distribution,
-      average: result.average,
-      agreePercent: result.agreePercent,
-    }
-  }
-  return {
-    ...base,
-    rationales: submissions
-      .map((submission) => submission.rationales[question.id]?.trim())
-      .filter((text): text is string => Boolean(text)),
-    segments: {
-      byDomain: distinctSegments(question, submissions, (s) => s.domain, PROFILE_DOMAINS),
-      byFunction: distinctSegments(question, submissions, (s) => s.functionArea, PROFILE_FUNCTIONS),
-      byRegion: distinctSegments(question, submissions, (s) => s.region, PROFILE_REGIONS),
-      byExperience: [
-        segment(
-          '0-4 years',
-          submissions.filter((s) => s.yearsExperience <= 4),
-        ),
-        segment(
-          '5-9 years',
-          submissions.filter((s) => s.yearsExperience >= 5 && s.yearsExperience <= 9),
-        ),
-        segment(
-          '10+ years',
-          submissions.filter((s) => s.yearsExperience >= 10),
-        ),
-      ],
-      byAiExperience: (['none', 'basic', 'regular', 'advanced'] as const).map((level) =>
-        segment(
-          level,
-          submissions.filter((s) => s.aiToolExperience === level),
-        ),
-      ),
-    },
-  }
-}
-
 const dayKeySchema = z
   .string()
   .trim()
@@ -512,13 +382,15 @@ assessmentsRouter.get('/:id/summary', requireRole('fde'), async (req, res, next)
       list.push(perspective)
       perspectivesByQuestion.set(perspective.questionId, list)
     }
+    const summary = await buildAssessmentSummary(assessment)
+    const brief = deriveSignalBrief(summary)
+    const biasAnalysis = analyzeAssessment(summary, submissions)
     res.json({
-      assessment,
-      totalSubmissions: submissions.length,
-      questions: assessment.questions.map((question) => ({
-        ...summarizeWithSegments(question, submissions),
+      ...summary,
+      questions: summary.questions.map((item) => ({
+        ...item,
         // Anonymous post-debate notes from voice interviews; never expose sme/session ids.
-        perspectives: (perspectivesByQuestion.get(question.id) ?? []).map((perspective) => ({
+        perspectives: (perspectivesByQuestion.get(item.question.id) ?? []).map((perspective) => ({
           counterpoint: perspective.counterpoint,
           responseSummary: perspective.responseSummary,
           stance: perspective.stance,
@@ -528,29 +400,11 @@ assessmentsRouter.get('/:id/summary', requireRole('fde'), async (req, res, next)
           createdAt: perspective.createdAt,
         })),
       })),
-      voiceEvidence: await listVoiceEvidenceQuotes(assessment.id),
-      submissionsByExperience: submissions.map((submission) => ({
-        yearsExperience: submission.yearsExperience,
-        aiToolExperience: submission.aiToolExperience,
-        submittedAt: submission.submittedAt,
-      })),
+      voiceSessionsCount: await countCompletedVoiceSessions(assessment.id),
+      signalBrief: brief,
       aiInsights: await getAssessmentAiInsights(assessment.id),
-      biasAnalysis: analyzeAssessment(
-        {
-          assessment,
-          totalSubmissions: submissions.length,
-          questions: assessment.questions.map((question) =>
-            summarizeWithSegments(question, submissions),
-          ) as never,
-          voiceEvidence: await listVoiceEvidenceQuotes(assessment.id),
-          submissionsByExperience: submissions.map((submission) => ({
-            yearsExperience: submission.yearsExperience,
-            aiToolExperience: submission.aiToolExperience,
-            submittedAt: submission.submittedAt,
-          })),
-        },
-        submissions,
-      ),
+      aiOverview: await getAssessmentAiOverview(assessment.id),
+      biasAnalysis,
     })
   } catch (error) {
     next(error)
@@ -708,6 +562,29 @@ assessmentsRouter.post('/:id/ai-insights', requireRole('fde'), async (req, res, 
     const insights = { ...generated, generatedAt: new Date().toISOString() }
     await setAssessmentAiInsights(assessment.id, insights)
     res.json({ aiInsights: insights })
+  } catch (error) {
+    next(error)
+  }
+})
+
+assessmentsRouter.post('/:id/ai-overview', requireRole('fde'), async (req, res, next) => {
+  try {
+    const assessment = await getAssessmentById(req.params.id)
+    if (!assessment || !(await fdeCanAccess(assessment, req.user!))) {
+      throw new HttpError(404, 'Assessment not found')
+    }
+    const submissions = await listSubmissions(assessment.id)
+    const summary = await buildAssessmentSummary(assessment)
+    const brief = deriveSignalBrief(summary)
+    const biasAnalysis = analyzeAssessment(summary, submissions)
+    const generated = await generateResponseOverview(summary, brief, biasAnalysis)
+    const overview = {
+      ...generated,
+      generatedAt: new Date().toISOString(),
+      submissionCount: submissions.length,
+    }
+    await setAssessmentAiOverview(assessment.id, overview)
+    res.json({ aiOverview: overview })
   } catch (error) {
     next(error)
   }

@@ -1,4 +1,3 @@
-/* eslint-disable no-console */
 import bcrypt from 'bcryptjs'
 import crypto from 'node:crypto'
 import { pool } from '../src/db'
@@ -45,8 +44,6 @@ interface ProjectDef {
   files: FileDef[]
   questionnaires: QuestionnaireDef[]
 }
-
-const SCENARIO_PREFIX = 'Scenario · '
 
 const smeSeeds = [
   {
@@ -690,8 +687,18 @@ async function seedQuestionnaire(
     for (const [questionIndex, question] of def.questions.entries()) {
       const questionRow = full.questions[questionIndex]
       if (!questionRow) continue
-      answers[questionRow.id] =
-        question.values[smeIndex] ?? (question.type === 'mcq' ? (question.options?.[0] ?? '') : 3)
+      const rawValue = question.values[smeIndex]
+      if (question.type === 'mcq') {
+        const option =
+          typeof rawValue === 'number'
+            ? question.options?.[rawValue]
+            : typeof rawValue === 'string'
+              ? rawValue
+              : undefined
+        answers[questionRow.id] = option ?? question.options?.[0] ?? ''
+      } else {
+        answers[questionRow.id] = typeof rawValue === 'number' ? rawValue : 3
+      }
       const rationale = question.rationales?.[smeIndex]
       if (rationale) rationales[questionRow.id] = rationale
     }

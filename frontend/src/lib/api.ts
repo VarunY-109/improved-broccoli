@@ -19,6 +19,7 @@ import type {
   ProfileInput,
   McpKeyMetadata,
   AiBiasInsights,
+  AiResponseOverview,
   Role,
 } from '../types'
 
@@ -158,6 +159,14 @@ export async function createMcpKey(
 
 export async function revokeMcpKey(id: string): Promise<void> {
   await request('/api/mcp-keys/' + encodeURIComponent(id), { method: 'DELETE' })
+}
+
+export async function generateAiOverview(id: string): Promise<AiResponseOverview> {
+  const data = await request<{ aiOverview: AiResponseOverview }>(
+    '/api/assessments/' + id + '/ai-overview',
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  return data.aiOverview
 }
 
 export async function generateAiBiasInsights(id: string): Promise<AiBiasInsights> {

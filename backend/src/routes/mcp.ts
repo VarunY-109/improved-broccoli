@@ -5,7 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import { getStoryDesign } from '../ado/client'
-import { generateBiasInsights, generateQuestionnaireDraft } from '../ai'
+import { generateBiasInsights, generateQuestionnaireDraft, generateResponseOverview } from '../ai'
 import { HttpError } from '../errors'
 import { fdesShareTeam, matchesAudience } from '../profile'
 import { analyzeAssessment, buildAssessmentSummary, deriveSignalBrief } from '../report'
@@ -25,6 +25,7 @@ import {
   findUserByMcpKey,
   findUserById,
   getAssessmentAiInsights,
+  getAssessmentAiOverview,
   getAssessmentById,
   getProjectById,
   listAssessmentVersions,
@@ -35,6 +36,7 @@ import {
   restoreAssessment,
   restoreAssessmentVersion,
   setAssessmentAiInsights,
+  setAssessmentAiOverview,
   toPublicUser,
   updateAssessmentDetails,
   updateAssessmentProject,
@@ -620,9 +622,10 @@ function buildServerForUser(user: PublicUser): McpServer {
         const summary = await buildAssessmentSummary(assessment)
         const signalBrief = deriveSignalBrief(summary)
         const aiInsights = await getAssessmentAiInsights(id)
+        const aiOverview = await getAssessmentAiOverview(id)
         const submissions = await listSubmissions(id)
         const biasAnalysis = analyzeAssessment(summary, submissions)
-        return jsonResult({ summary, signalBrief, aiInsights, biasAnalysis })
+        return jsonResult({ summary, signalBrief, aiInsights, aiOverview, biasAnalysis })
       } catch (error) {
         return errorResult(error instanceof Error ? error.message : 'Could not build summary')
       }
@@ -651,6 +654,38 @@ function buildServerForUser(user: PublicUser): McpServer {
         return jsonResult({ aiInsights: insights })
       } catch (error) {
         return errorResult(error instanceof Error ? error.message : 'Could not generate insights')
+      }
+    },
+  )
+
+  tool(
+    'generate_ai_overview',
+    {
+      title: 'Generate AI response overview',
+      description:
+        'Generate and store a unified AI read-out of SME responses (executive summary, consensus, fault lines, segment insights, bias caveats, next probes, evidence quotes). Requires OpenRouter credits.',
+      inputSchema: { id: z.string() },
+    },
+    async ({ id }) => {
+      try {
+        const assessment = await getAssessmentById(id)
+        if (!assessment || !(await fdeCanAccess(assessment, user))) {
+          return errorResult('Questionnaire not found or not accessible.')
+        }
+        const submissions = await listSubmissions(id)
+        const summary = await buildAssessmentSummary(assessment)
+        const brief = deriveSignalBrief(summary)
+        const biasAnalysis = analyzeAssessment(summary, submissions)
+        const generated = await generateResponseOverview(summary, brief, biasAnalysis)
+        const overview = {
+          ...generated,
+          generatedAt: new Date().toISOString(),
+          submissionCount: submissions.length,
+        }
+        await setAssessmentAiOverview(id, overview)
+        return jsonResult({ aiOverview: overview })
+      } catch (error) {
+        return errorResult(error instanceof Error ? error.message : 'Could not generate overview')
       }
     },
   )

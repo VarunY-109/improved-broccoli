@@ -231,3 +231,56 @@ export async function generateBiasInsights(
   }
   return { ...parsed.data, model: result.model }
 }
+
+const responseOverviewSchema = z.object({
+  headline: z.string().trim().min(3).max(300),
+  executiveSummary: z.string().trim().min(10).max(1500),
+  consensus: z.array(z.string().trim().min(3).max(400)).max(6).default([]),
+  faultLines: z.array(z.string().trim().min(3).max(400)).max(6).default([]),
+  segmentInsights: z.array(z.string().trim().min(3).max(400)).max(8).default([]),
+  biasCaveats: z.array(z.string().trim().min(3).max(400)).max(6).default([]),
+  nextProbes: z.array(z.string().trim().min(3).max(400)).max(6).default([]),
+  evidenceQuotes: z.array(z.string().trim().min(3).max(500)).max(6).default([]),
+})
+
+export async function generateResponseOverview(
+  summary: unknown,
+  signalBrief: unknown,
+  biasAnalysis: unknown,
+): Promise<Omit<import('./types').AiResponseOverview, 'generatedAt' | 'submissionCount'>> {
+  const prompt = [
+    'You write an executive research read-out from a private SME questionnaire.',
+    'Audience: a forward deployed engineer who must decide what to do next.',
+    'Synthesise the response summary, deterministic Signal Brief and bias analysis below.',
+    'Rules:',
+    '- Be concrete and cite question numbers/segments; never invent numbers not present in the data.',
+    '- Distinguish agreement from genuine disagreement; do not average away fault lines.',
+    '- Mention sample-size, straight-lining, acquiescence or wording caveats where relevant.',
+    '- Suggest specific next interview probes, not generic advice.',
+    '- Quote at most a few short anonymised SME rationales for evidenceQuotes.',
+    '- Respond with ONLY a JSON object, no markdown fences, in exactly this shape:',
+    '{"headline":"<one-sentence read-out>","executiveSummary":"<2-4 sentences>","consensus":["..."],"faultLines":["..."],"segmentInsights":["..."],"biasCaveats":["..."],"nextProbes":["..."],"evidenceQuotes":["..."]}',
+    '',
+    'Response summary JSON:',
+    JSON.stringify(summary).slice(0, 26000),
+    '',
+    'Signal Brief JSON:',
+    JSON.stringify(signalBrief).slice(0, 7000),
+    '',
+    'Bias analysis JSON:',
+    JSON.stringify(biasAnalysis).slice(0, 7000),
+  ].join('\n')
+  const result = await callOpenRouter(
+    [
+      { role: 'system', content: 'You return only valid JSON matching the requested shape.' },
+      { role: 'user', content: prompt },
+    ],
+    3000,
+    0.2,
+  )
+  const parsed = responseOverviewSchema.safeParse(extractJsonObject(result.reply))
+  if (!parsed.success) {
+    throw new HttpError(502, 'AI returned an invalid response overview. Please try again.')
+  }
+  return { ...parsed.data, model: result.model }
+}

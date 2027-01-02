@@ -17,6 +17,7 @@ import type {
   AssessmentVersion,
   McpKeyMetadata,
   AiBiasInsights,
+  AiResponseOverview,
   PublicUser,
   Question,
   QuestionType,
@@ -1917,4 +1918,38 @@ export async function updateAssessmentDetails(
     }
   })
   return getAssessmentById(id)
+}
+
+export async function getAssessmentAiOverview(
+  assessmentId: string,
+): Promise<AiResponseOverview | null> {
+  const { rows } = await pool.query<{ ai_overview_json: string | null }>(
+    'SELECT ai_overview_json FROM assessments WHERE id = $1',
+    [assessmentId],
+  )
+  const raw = rows[0]?.ai_overview_json
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as AiResponseOverview
+  } catch {
+    return null
+  }
+}
+
+export async function setAssessmentAiOverview(
+  assessmentId: string,
+  overview: AiResponseOverview,
+): Promise<void> {
+  await pool.query(
+    'UPDATE assessments SET ai_overview_json = $2, ai_overview_at = $3 WHERE id = $1',
+    [assessmentId, JSON.stringify(overview), overview.generatedAt],
+  )
+}
+
+export async function countCompletedVoiceSessions(assessmentId: string): Promise<number> {
+  const { rows } = await pool.query<{ c: string }>(
+    "SELECT COUNT(DISTINCT sme_id) AS c FROM voice_sessions WHERE assessment_id = $1 AND status IN ('completed', 'ended') AND deleted_at IS NULL",
+    [assessmentId],
+  )
+  return Number(rows[0]?.c ?? 0)
 }

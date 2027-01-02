@@ -79,6 +79,20 @@ export interface AiBiasSignal {
   severity: 'low' | 'medium' | 'high'
 }
 
+export interface AiResponseOverview {
+  headline: string
+  executiveSummary: string
+  consensus: string[]
+  faultLines: string[]
+  segmentInsights: string[]
+  biasCaveats: string[]
+  nextProbes: string[]
+  evidenceQuotes: string[]
+  model: string
+  generatedAt: string
+  submissionCount: number
+}
+
 export interface AiBiasInsights {
   headline: string
   biasSignals: AiBiasSignal[]
@@ -223,9 +237,15 @@ export interface AssessmentSummary {
   submissionsByExperience: {
     yearsExperience: number
     aiToolExperience: AiToolExperience
+    domain?: string | null
+    functionArea?: string | null
+    region?: string | null
+    site?: string | null
     submittedAt: string
   }[]
+  voiceSessionsCount?: number
   aiInsights: AiBiasInsights | null
+  aiOverview: AiResponseOverview | null
   biasAnalysis: DashboardAnalysis
 }
 

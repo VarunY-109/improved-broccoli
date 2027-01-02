@@ -78,6 +78,20 @@ export interface AiBiasSignal {
   severity: 'low' | 'medium' | 'high'
 }
 
+export interface AiResponseOverview {
+  headline: string
+  executiveSummary: string
+  consensus: string[]
+  faultLines: string[]
+  segmentInsights: string[]
+  biasCaveats: string[]
+  nextProbes: string[]
+  evidenceQuotes: string[]
+  model: string
+  generatedAt: string
+  submissionCount: number
+}
+
 export interface AiBiasInsights {
   headline: string
   biasSignals: AiBiasSignal[]

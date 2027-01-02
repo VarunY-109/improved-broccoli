@@ -67,7 +67,9 @@ export async function initDatabase(): Promise<void> {
       audience_json TEXT,
       deleted_at TEXT,
       ai_insights_json TEXT,
-      ai_insights_at TEXT
+      ai_insights_at TEXT,
+      ai_overview_json TEXT,
+      ai_overview_at TEXT
     );
     CREATE TABLE IF NOT EXISTS questions (
       id TEXT PRIMARY KEY,
@@ -147,6 +149,8 @@ export async function initDatabase(): Promise<void> {
     );
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS ai_insights_json TEXT;
     ALTER TABLE assessments ADD COLUMN IF NOT EXISTS ai_insights_at TEXT;
+    ALTER TABLE assessments ADD COLUMN IF NOT EXISTS ai_overview_json TEXT;
+    ALTER TABLE assessments ADD COLUMN IF NOT EXISTS ai_overview_at TEXT;
     CREATE INDEX IF NOT EXISTS idx_mcp_keys_user ON mcp_keys (user_id, created_at DESC);
     CREATE TABLE IF NOT EXISTS assessment_versions (
       id TEXT PRIMARY KEY,
