@@ -1,4 +1,5 @@
 import { PROFILE_DOMAINS, PROFILE_FUNCTIONS, PROFILE_REGIONS } from './profile'
+import { analyzeQuestionText } from './questionQuality'
 import { listSubmissions, listVoiceEvidenceQuotes, listVoicePerspectives } from './store'
 import type { Assessment, Question, Submission } from './types'
 
@@ -417,5 +418,234 @@ export function deriveSignalBrief(summary: AssessmentSummaryPayload): SignalBrie
     insights,
     biggestGap,
     headline,
+  }
+}
+
+// ---------- Dashboard bias / quality analysis ----------
+
+export interface BiasFlag {
+  category: 'design' | 'sample' | 'response' | 'analysis'
+  severity: 'low' | 'medium' | 'high'
+  title: string
+  detail: string
+}
+
+export interface ResponseQuality {
+  totalResponses: number
+  straightLiners: number
+  acquiescent: number
+  centralTendency: number
+  extremeResponders: number
+  missingRationales: number
+}
+
+export interface SimpsonFlag {
+  questionId: string
+  questionText: string
+  detail: string
+}
+
+export interface DashboardAnalysis {
+  biasFlags: BiasFlag[]
+  responseQuality: ResponseQuality
+  simpsonParadox: SimpsonFlag[]
+}
+
+function statementValues(submission: Submission, questionId: string): number | null {
+  const value = submission.answers[questionId]
+  if (value === undefined) return null
+  const numeric = Number(value)
+  return Number.isInteger(numeric) && numeric >= 1 && numeric <= 5 ? numeric : null
+}
+
+export function analyzeAssessment(
+  summary: AssessmentSummaryPayload,
+  submissions: Submission[],
+): DashboardAnalysis {
+  const biasFlags: BiasFlag[] = []
+  const statementQuestions = summary.questions.filter((item) => item.question.type === 'statement')
+
+  // Design flags from question wording.
+  for (const [index, item] of summary.questions.entries()) {
+    for (const flag of analyzeQuestionText(item.question.text, item.question.type)) {
+      if (flag.severity === 'warning') {
+        biasFlags.push({
+          category: 'design',
+          severity: 'medium',
+          title: 'Question ' + (index + 1) + ': ' + flag.message.split(' — ')[0],
+          detail: flag.message,
+        })
+      }
+    }
+  }
+
+  // Sample flags.
+  if (summary.totalSubmissions > 0 && summary.totalSubmissions < 8) {
+    biasFlags.push({
+      category: 'sample',
+      severity: 'medium',
+      title: 'Small overall sample (n=' + summary.totalSubmissions + ')',
+      detail:
+        'With fewer than 8 responses, percentages move a lot from one person. Treat differences as directional.',
+    })
+  }
+  const smallSegments = new Set<string>()
+  for (const item of summary.questions) {
+    for (const [dimension, segments] of Object.entries(item.segments)) {
+      for (const segment of segments) {
+        if (segment.total > 0 && segment.total < 3) {
+          smallSegments.add(dimension + ':' + segment.label + ' (n=' + segment.total + ')')
+        }
+      }
+    }
+  }
+  for (const entry of [...smallSegments].slice(0, 6)) {
+    biasFlags.push({
+      category: 'sample',
+      severity: 'low',
+      title: 'Small segment sample — ' + entry.split(':')[1],
+      detail:
+        'Segments with fewer than 3 responses are unstable; avoid drawing conclusions from them.',
+    })
+  }
+
+  // Response-style flags.
+  const statementIds = statementQuestions.map((item) => item.question.id)
+  let straightLiners = 0
+  let acquiescent = 0
+  let centralTendency = 0
+  let extremeResponders = 0
+  let missingRationales = 0
+  for (const submission of submissions) {
+    if (Object.values(submission.rationales).every((text) => !text.trim())) missingRationales++
+    const values = statementIds
+      .map((id) => statementValues(submission, id))
+      .filter((value): value is number => value !== null)
+    if (values.length < 3) continue
+    if (new Set(values).size === 1) straightLiners++
+    if (values.filter((value) => value >= 4).length / values.length >= 0.8) acquiescent++
+    if (values.filter((value) => value === 3).length / values.length >= 0.6) centralTendency++
+    if (values.every((value) => value === 1 || value === 5)) extremeResponders++
+  }
+  if (straightLiners > 0) {
+    biasFlags.push({
+      category: 'response',
+      severity: 'high',
+      title: straightLiners + ' response(s) straight-lined the rating questions',
+      detail:
+        'Giving every statement the same score can be satisficing rather than a genuine view. Weigh those responses lightly.',
+    })
+  }
+  if (acquiescent > 0) {
+    biasFlags.push({
+      category: 'response',
+      severity: 'medium',
+      title: acquiescent + ' response(s) show acquiescence (agreeing with almost every statement)',
+      detail: 'Acquiescence can inflate agreement; check whether item wording invites yes-saying.',
+    })
+  }
+  if (centralTendency > 0) {
+    biasFlags.push({
+      category: 'response',
+      severity: 'low',
+      title: centralTendency + ' response(s) clustered on the neutral midpoint',
+      detail: 'Central tendency can mask real disagreement; compare their rationales.',
+    })
+  }
+  if (extremeResponders > 0) {
+    biasFlags.push({
+      category: 'response',
+      severity: 'low',
+      title: extremeResponders + ' response(s) used only the extreme ends of the scale',
+      detail: 'Extreme response style can exaggerate spreads.',
+    })
+  }
+  if (submissions.length > 0 && missingRationales / submissions.length >= 0.5) {
+    biasFlags.push({
+      category: 'response',
+      severity: 'low',
+      title: 'Most responses have no written rationale',
+      detail:
+        'Numbers show what happened, not why. Ask for short rationales or use voice interviews.',
+    })
+  }
+
+  // Simpson's paradox / mix-effect detector.
+  const simpsonParadox: SimpsonFlag[] = []
+  for (const item of summary.questions) {
+    if (item.question.type !== 'statement' || item.average === null || item.total < 4) continue
+    const dimensionGroups: [string, SegmentSummary[]][] = [
+      ['years of experience', item.segments.byExperience],
+      ['AI familiarity', item.segments.byAiExperience],
+      ['region', item.segments.byRegion],
+    ]
+    for (const [dimensionLabel, segments] of dimensionGroups) {
+      const populated = segments.filter(
+        (segment) => segment.total >= 2 && segment.average !== null,
+      ) as (SegmentSummary & { average: number })[]
+      if (populated.length < 2) continue
+      const overall = item.average
+      const minSeg = [...populated].sort((a, b) => a.average - b.average)[0]
+      const maxSeg = [...populated].sort((a, b) => b.average - a.average)[0]
+      const overallHigh = overall >= 3.5
+      const overallLow = overall <= 2.5
+      const reversalHigh = overallHigh && minSeg.average <= 2.5
+      const reversalLow = overallLow && maxSeg.average >= 3.5
+      if (reversalHigh || reversalLow) {
+        simpsonParadox.push({
+          questionId: item.question.id,
+          questionText: item.question.text,
+          detail:
+            'Overall average is ' +
+            overall.toFixed(1) +
+            ' / 5, but by ' +
+            dimensionLabel +
+            ' the segments range from ' +
+            minSeg.label +
+            ' (' +
+            minSeg.average.toFixed(1) +
+            ', n=' +
+            minSeg.total +
+            ') to ' +
+            maxSeg.label +
+            ' (' +
+            maxSeg.average.toFixed(1) +
+            ', n=' +
+            maxSeg.total +
+            '). Segment mix can reverse the overall read.',
+        })
+        biasFlags.push({
+          category: 'analysis',
+          severity: 'high',
+          title: 'Possible mix effect / Simpson’s paradox on: ' + item.question.text,
+          detail:
+            'Overall average hides a segment reversal by ' +
+            dimensionLabel +
+            ' (' +
+            minSeg.label +
+            ' ' +
+            minSeg.average.toFixed(1) +
+            ' vs ' +
+            maxSeg.label +
+            ' ' +
+            maxSeg.average.toFixed(1) +
+            ').',
+        })
+        break
+      }
+    }
+  }
+
+  return {
+    biasFlags,
+    responseQuality: {
+      totalResponses: submissions.length,
+      straightLiners,
+      acquiescent,
+      centralTendency,
+      extremeResponders,
+      missingRationales,
+    },
+    simpsonParadox,
   }
 }

@@ -484,7 +484,7 @@ export function FdeDashboard() {
             <Tab
               value="questionnaires"
               label={
-                '01 · Questionnaires' +
+                '01 · Dashboard' +
                 (visibleAssessments.length ? ' (' + visibleAssessments.length + ')' : '')
               }
             />

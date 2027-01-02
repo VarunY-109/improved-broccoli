@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { requireAuth, requireRole } from '../auth'
 import { generateBiasInsights } from '../ai'
 import { HttpError } from '../errors'
-import { buildAssessmentSummary, deriveSignalBrief } from '../report'
+import { analyzeAssessment, buildAssessmentSummary, deriveSignalBrief } from '../report'
 import {
   PROFILE_DOMAINS,
   PROFILE_FUNCTIONS,
@@ -535,6 +535,22 @@ assessmentsRouter.get('/:id/summary', requireRole('fde'), async (req, res, next)
         submittedAt: submission.submittedAt,
       })),
       aiInsights: await getAssessmentAiInsights(assessment.id),
+      biasAnalysis: analyzeAssessment(
+        {
+          assessment,
+          totalSubmissions: submissions.length,
+          questions: assessment.questions.map((question) =>
+            summarizeWithSegments(question, submissions),
+          ) as never,
+          voiceEvidence: await listVoiceEvidenceQuotes(assessment.id),
+          submissionsByExperience: submissions.map((submission) => ({
+            yearsExperience: submission.yearsExperience,
+            aiToolExperience: submission.aiToolExperience,
+            submittedAt: submission.submittedAt,
+          })),
+        },
+        submissions,
+      ),
     })
   } catch (error) {
     next(error)

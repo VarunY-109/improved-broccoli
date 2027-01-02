@@ -30,6 +30,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { MonoLabel, Panel, Stamp } from '../../components/ui'
 import { colors, fonts } from '../../theme'
+import { analyzeQuestionText } from '../../lib/questionQuality'
 import { audienceSummary, emptyAudience, isEmptyAudience } from '../../lib/profileOptions'
 import type {
   AssessmentStatus,
@@ -283,6 +284,23 @@ export function CreateQuestionnaireTab({
                     placeholder="Ask about one thing at a time"
                     required
                   />
+                  {question.text.trim().length > 5 ? (
+                    <Stack spacing={0.35}>
+                      {analyzeQuestionText(question.text, question.type).map((flag) => (
+                        <Typography
+                          key={flag.code}
+                          sx={{
+                            fontSize: 11.5,
+                            lineHeight: 1.45,
+                            color: flag.severity === 'warning' ? colors.warning : 'text.secondary',
+                          }}
+                        >
+                          {flag.severity === 'warning' ? '⚠ ' : '· '}
+                          {flag.message}
+                        </Typography>
+                      ))}
+                    </Stack>
+                  ) : null}
                   {question.type === 'mcq' ? (
                     <TextField
                       label="Answer options"

@@ -8,7 +8,8 @@ import { getStoryDesign } from '../ado/client'
 import { generateBiasInsights, generateQuestionnaireDraft } from '../ai'
 import { HttpError } from '../errors'
 import { fdesShareTeam, matchesAudience } from '../profile'
-import { buildAssessmentSummary, deriveSignalBrief } from '../report'
+import { analyzeAssessment, buildAssessmentSummary, deriveSignalBrief } from '../report'
+import { checkQuestionnaireQuality } from '../questionQuality'
 import {
   AI_TOOL_LEVELS,
   PROFILE_DOMAINS,
@@ -452,6 +453,21 @@ function buildServerForUser(user: PublicUser): McpServer {
 
   // ---------- FDE: rollback / checkpoints ----------
   tool(
+    'check_question_quality',
+    {
+      title: 'Check question wording quality',
+      description:
+        'Deterministic wording check for draft questions: double-barrelled, leading, vague frequency, absolute language, long or agree/disagree statements.',
+      inputSchema: {
+        questions: z
+          .array(z.object({ type: z.enum(['mcq', 'statement']), text: z.string() }))
+          .min(1),
+      },
+    },
+    async ({ questions }) => jsonResult(checkQuestionnaireQuality(questions)),
+  )
+
+  tool(
     'list_questionnaire_versions',
     {
       title: 'List questionnaire versions',
@@ -604,7 +620,9 @@ function buildServerForUser(user: PublicUser): McpServer {
         const summary = await buildAssessmentSummary(assessment)
         const signalBrief = deriveSignalBrief(summary)
         const aiInsights = await getAssessmentAiInsights(id)
-        return jsonResult({ summary, signalBrief, aiInsights })
+        const submissions = await listSubmissions(id)
+        const biasAnalysis = analyzeAssessment(summary, submissions)
+        return jsonResult({ summary, signalBrief, aiInsights, biasAnalysis })
       } catch (error) {
         return errorResult(error instanceof Error ? error.message : 'Could not build summary')
       }

@@ -187,6 +187,34 @@ export interface GeneratedQuestionnaireDraft {
   questions: { type: QuestionType; text: string; options: string[] }[]
 }
 
+export interface BiasFlag {
+  category: 'design' | 'sample' | 'response' | 'analysis'
+  severity: 'low' | 'medium' | 'high'
+  title: string
+  detail: string
+}
+
+export interface ResponseQuality {
+  totalResponses: number
+  straightLiners: number
+  acquiescent: number
+  centralTendency: number
+  extremeResponders: number
+  missingRationales: number
+}
+
+export interface SimpsonFlag {
+  questionId: string
+  questionText: string
+  detail: string
+}
+
+export interface DashboardAnalysis {
+  biasFlags: BiasFlag[]
+  responseQuality: ResponseQuality
+  simpsonParadox: SimpsonFlag[]
+}
+
 export interface AssessmentSummary {
   assessment: Assessment
   totalSubmissions: number
@@ -198,6 +226,7 @@ export interface AssessmentSummary {
     submittedAt: string
   }[]
   aiInsights: AiBiasInsights | null
+  biasAnalysis: DashboardAnalysis
 }
 
 export type AdoWorkItemType = 'Epic' | 'Feature' | 'User Story'

@@ -55,6 +55,32 @@ function pad(value: number): string {
   return String(value).padStart(2, '0')
 }
 
+function statementSpread(distribution: { label: string; count: number }[]): {
+  sigma: number
+  iqr: number
+} | null {
+  const values = distribution.flatMap((entry) =>
+    Array.from({ length: entry.count }, () => Number(entry.label)),
+  )
+  if (values.length === 0) return null
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
+  const variance =
+    values.reduce((sum, value) => sum + (value - mean) * (value - mean), 0) / values.length
+  const sorted = [...values].sort((a, b) => a - b)
+  const quantile = (q: number) => {
+    const pos = (sorted.length - 1) * q
+    const base = Math.floor(pos)
+    const rest = pos - base
+    return sorted[base + 1] !== undefined
+      ? sorted[base] + rest * (sorted[base + 1] - sorted[base])
+      : sorted[base]
+  }
+  return {
+    sigma: Math.sqrt(variance),
+    iqr: quantile(0.75) - quantile(0.25),
+  }
+}
+
 export function QuestionnairesTab({
   assessments,
   summary,
@@ -916,6 +942,147 @@ export function QuestionnairesTab({
                 </Box>
               </Box>
 
+              {summary.biasAnalysis ? (
+                <Box sx={{ px: { xs: 2.25, md: 3 }, pt: 2.5 }}>
+                  <Box
+                    sx={{
+                      border: '1px solid ' + colors.border,
+                      bgcolor: colors.surface,
+                      p: 2,
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      sx={{
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 1.5,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <Box>
+                        <MonoLabel
+                          sx={{ fontSize: 9.5, letterSpacing: '0.12em', color: colors.brand }}
+                        >
+                          Bias &amp; response-quality checks
+                        </MonoLabel>
+                        <Typography sx={{ mt: 0.35, fontSize: 12, color: 'text.secondary' }}>
+                          Deterministic survey-psychology checks — wording, sample size, response
+                          styles and segment mix effects.
+                        </Typography>
+                      </Box>
+                      <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
+                        {[
+                          ['Responses', summary.biasAnalysis.responseQuality.totalResponses],
+                          ['Straight-line', summary.biasAnalysis.responseQuality.straightLiners],
+                          ['Acquiescent', summary.biasAnalysis.responseQuality.acquiescent],
+                          ['Midpoint', summary.biasAnalysis.responseQuality.centralTendency],
+                          ['Extreme', summary.biasAnalysis.responseQuality.extremeResponders],
+                          ['No rationale', summary.biasAnalysis.responseQuality.missingRationales],
+                        ].map(([label, value]) => (
+                          <Box key={String(label)}>
+                            <Typography
+                              sx={{
+                                fontFamily: fonts.display,
+                                fontSize: 18,
+                                fontWeight: 600,
+                                lineHeight: 1,
+                                color: colors.ink,
+                                fontVariantNumeric: 'tabular-nums',
+                              }}
+                            >
+                              {value}
+                            </Typography>
+                            <MonoLabel sx={{ fontSize: 7.5, display: 'block', mt: 0.25 }}>
+                              {label}
+                            </MonoLabel>
+                          </Box>
+                        ))}
+                      </Stack>
+                    </Stack>
+
+                    {summary.biasAnalysis.biasFlags.length === 0 ? (
+                      <Typography sx={{ mt: 1.5, fontSize: 12.5, color: 'text.secondary' }}>
+                        No deterministic bias flags detected.
+                      </Typography>
+                    ) : (
+                      <Stack spacing={1} sx={{ mt: 1.5 }}>
+                        {summary.biasAnalysis.biasFlags.map((flag, index) => (
+                          <Box
+                            key={index}
+                            sx={{
+                              border: '1px solid ' + colors.borderSoft,
+                              borderLeft:
+                                '2px solid ' +
+                                (flag.severity === 'high'
+                                  ? colors.error
+                                  : flag.severity === 'medium'
+                                    ? colors.warning
+                                    : colors.border),
+                              bgcolor: colors.surfaceSubtle,
+                              px: 1.5,
+                              py: 1,
+                            }}
+                          >
+                            <Stack
+                              direction="row"
+                              spacing={1}
+                              sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}
+                            >
+                              <Stamp
+                                label={flag.category}
+                                color={
+                                  flag.category === 'analysis'
+                                    ? 'error.main'
+                                    : flag.category === 'response'
+                                      ? 'warning.main'
+                                      : 'primary.main'
+                                }
+                              />
+                              <Typography
+                                sx={{ fontSize: 12.5, fontWeight: 600, color: colors.ink }}
+                              >
+                                {flag.title}
+                              </Typography>
+                            </Stack>
+                            <Typography
+                              sx={{
+                                mt: 0.4,
+                                fontSize: 12,
+                                lineHeight: 1.55,
+                                color: 'text.secondary',
+                              }}
+                            >
+                              {flag.detail}
+                            </Typography>
+                          </Box>
+                        ))}
+                      </Stack>
+                    )}
+                    {summary.biasAnalysis.simpsonParadox.length > 0 ? (
+                      <Box sx={{ mt: 1.5 }}>
+                        <MonoLabel sx={{ fontSize: 8.5, color: colors.error }}>
+                          Simpson’s paradox / mix-effect watch
+                        </MonoLabel>
+                        {summary.biasAnalysis.simpsonParadox.map((item) => (
+                          <Typography
+                            key={item.questionId}
+                            sx={{
+                              mt: 0.5,
+                              fontSize: 12,
+                              lineHeight: 1.55,
+                              color: 'text.secondary',
+                            }}
+                          >
+                            <strong>{item.questionText}</strong> — {item.detail}
+                          </Typography>
+                        ))}
+                      </Box>
+                    ) : null}
+                  </Box>
+                </Box>
+              ) : null}
+
               <Box
                 sx={{
                   px: { xs: 2.25, md: 3 },
@@ -1035,6 +1202,18 @@ export function QuestionnairesTab({
                           >
                             {item.question.text}
                           </Typography>
+                          {item.total > 0 && item.total < 5 ? (
+                            <MonoLabel
+                              sx={{
+                                display: 'block',
+                                mt: 0.5,
+                                fontSize: 8.5,
+                                color: colors.warning,
+                              }}
+                            >
+                              Small sample (n={item.total}) — treat percentages as directional
+                            </MonoLabel>
+                          ) : null}
                           <Stack
                             direction="row"
                             spacing={2}
@@ -1060,7 +1239,21 @@ export function QuestionnairesTab({
                           {item.agreePercent !== null ? (
                             <Metric label="Agree 4–5" value={item.agreePercent + '%'} />
                           ) : null}
-                          <Metric label="N" value={String(item.total)} />
+                          {item.question.type === 'statement'
+                            ? (() => {
+                                const spread = statementSpread(item.distribution)
+                                return spread ? (
+                                  <Metric
+                                    label="Spread σ / IQR"
+                                    value={spread.sigma.toFixed(2) + ' / ' + spread.iqr.toFixed(1)}
+                                  />
+                                ) : null
+                              })()
+                            : null}
+                          <Metric
+                            label={item.total > 0 && item.total < 5 ? 'N · small' : 'N'}
+                            value={String(item.total)}
+                          />
                         </Stack>
                       </Stack>
 
@@ -1186,6 +1379,9 @@ export function QuestionnairesTab({
                                     <Typography sx={{ fontWeight: 600, fontSize: 12.5 }}>
                                       {segment.label}
                                     </Typography>
+                                    {segment.total > 0 && segment.total < 3 ? (
+                                      <Stamp label="Small n" color="warning.main" />
+                                    ) : null}
                                     <Typography
                                       sx={{
                                         fontSize: 10.5,

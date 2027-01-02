@@ -104,6 +104,220 @@ const demoItems: DemoWorkItem[] = [
     ],
     attachmentFileNames: ['user-access-matrix.csv'],
   },
+  // --- Scenario epics for the Dashboard seed data ---
+  {
+    id: '2001',
+    workItemType: 'Epic',
+    title: 'Goods receiving and dock operations',
+    state: 'Active',
+    parentId: null,
+  },
+  {
+    id: '2002',
+    workItemType: 'Feature',
+    title: 'Dock intake and verification',
+    state: 'Active',
+    parentId: '2001',
+  },
+  {
+    id: '2003',
+    workItemType: 'Feature',
+    title: 'Exceptions and cycle counts',
+    state: 'New',
+    parentId: '2001',
+  },
+  {
+    id: '2004',
+    workItemType: 'User Story',
+    title: 'Receive inbound goods against the delivery note',
+    state: 'Active',
+    parentId: '2002',
+    descriptionText:
+      'When a truck arrives at the inward dock, the receiver checks the delivery note against the purchase order, inspects pallets for damage, and books the receipt into the WMS before the driver leaves.',
+    acceptanceCriteriaText:
+      'Given a delivery at the dock, when the receiver completes intake, then the delivery note, PO, pallet condition and WMS receipt are recorded the same shift.',
+    comments: [
+      {
+        author: 'Dock supervisor (15 yrs)',
+        text: 'Paper delivery notes still arrive after 15:00 when the office is closed; we book them the next morning and the WMS dates are wrong.',
+        createdAt: '2027-01-08',
+      },
+      {
+        author: 'Dock clerk (3 yrs)',
+        text: 'The SOP says inspect every pallet, but during peak hours we only open shrink-wrap when the pallet looks tilted.',
+        createdAt: '2027-01-09',
+      },
+    ],
+    attachmentFileNames: ['goods-receiving-notes.md', 'dock-exception-log.csv'],
+  },
+  {
+    id: '2005',
+    workItemType: 'User Story',
+    title: 'Quarantine damaged or short deliveries',
+    state: 'Active',
+    parentId: '2003',
+    descriptionText:
+      'Short deliveries and damaged pallets are tagged red, moved to bay 4, and recorded in the exception log. The shift supervisor decides whether to accept a partial delivery or reject it.',
+    acceptanceCriteriaText:
+      'Given a damaged or short delivery, when it is quarantined, then the bay, red tag and supplier claim are logged and the supervisor decision is recorded the same day.',
+    comments: [],
+    attachmentFileNames: ['dock-exception-log.csv'],
+  },
+  {
+    id: '2006',
+    workItemType: 'User Story',
+    title: 'Run weekly cycle counts and reconcile stock',
+    state: 'New',
+    parentId: '2003',
+    descriptionText:
+      'Every Friday the dock team counts selected bins, compares the physical count to the WMS balance, and investigates differences above tolerance.',
+    acceptanceCriteriaText:
+      'Given a scheduled cycle count, when counts are submitted, then variances above tolerance have an owner and a reconciliation note.',
+    comments: [],
+    attachmentFileNames: ['goods-receiving-notes.md'],
+  },
+  {
+    id: '3001',
+    workItemType: 'Epic',
+    title: 'Patient intake and triage operations',
+    state: 'Active',
+    parentId: null,
+  },
+  {
+    id: '3002',
+    workItemType: 'Feature',
+    title: 'Front-desk registration and triage',
+    state: 'Active',
+    parentId: '3001',
+  },
+  {
+    id: '3003',
+    workItemType: 'Feature',
+    title: 'Escalation and handoff',
+    state: 'New',
+    parentId: '3001',
+  },
+  {
+    id: '3004',
+    workItemType: 'User Story',
+    title: 'Register and triage walk-in patients',
+    state: 'Active',
+    parentId: '3002',
+    descriptionText:
+      'When a patient arrives without an appointment, front-desk staff confirm identity and insurance, record symptoms in the intake form, and assign a triage colour using the clinic protocol.',
+    acceptanceCriteriaText:
+      'Given a walk-in patient, when registration completes, then identity, insurance, symptom notes and triage colour are recorded before the patient enters the waiting queue.',
+    comments: [
+      {
+        author: 'Nurse lead (12 yrs)',
+        text: 'The triage colour is often set by whoever is on desk, not by the protocol; chest pain still gets green on busy mornings.',
+        createdAt: '2027-01-12',
+      },
+      {
+        author: 'Registration clerk (4 yrs)',
+        text: 'Insurance eligibility times out two or three times a shift, so we register people as self-pay and fix it later.',
+        createdAt: '2027-01-12',
+      },
+    ],
+    attachmentFileNames: ['triage-intake-notes.md', 'patient-flow.csv'],
+  },
+  {
+    id: '3005',
+    workItemType: 'User Story',
+    title: 'Escalate deteriorating patients to the triage nurse',
+    state: 'Active',
+    parentId: '3003',
+    descriptionText:
+      'If a waiting patient reports worsening symptoms, the front desk alerts the triage nurse and records the time and outcome of the escalation.',
+    acceptanceCriteriaText:
+      'Given a reported deterioration, when the desk escalates, then the triage nurse acknowledges within the target time and the outcome is logged.',
+    comments: [],
+    attachmentFileNames: ['triage-intake-notes.md'],
+  },
+  {
+    id: '3006',
+    workItemType: 'User Story',
+    title: 'Hand over unresolved registrations between shifts',
+    state: 'New',
+    parentId: '3003',
+    descriptionText:
+      'Unresolved insurance or identity queries are handed to the next shift using a written handover sheet and a verbal briefing at the desk.',
+    acceptanceCriteriaText:
+      'Given an unresolved registration at shift end, when handover completes, then the next shift sees the outstanding item and who owns it.',
+    comments: [],
+    attachmentFileNames: ['patient-flow.csv'],
+  },
+  {
+    id: '4001',
+    workItemType: 'Epic',
+    title: 'KYC onboarding and exception handling',
+    state: 'Active',
+    parentId: null,
+  },
+  {
+    id: '4002',
+    workItemType: 'Feature',
+    title: 'Customer documentation and verification',
+    state: 'Active',
+    parentId: '4001',
+  },
+  {
+    id: '4003',
+    workItemType: 'Feature',
+    title: 'Enhanced due diligence and escalation',
+    state: 'New',
+    parentId: '4001',
+  },
+  {
+    id: '4004',
+    workItemType: 'User Story',
+    title: 'Collect and verify KYC documents for new customers',
+    state: 'Active',
+    parentId: '4002',
+    descriptionText:
+      'During onboarding an analyst collects identity and address documents, checks them against the approved list, screens the customer against sanctions lists, and records the verification outcome.',
+    acceptanceCriteriaText:
+      'Given a new customer application, when KYC completes, then identity, address, sanctions screening and analyst decision are recorded with the document references.',
+    comments: [
+      {
+        author: 'KYC analyst (14 yrs)',
+        text: 'Utility bills are the slowest item; we accept bank statements from most regions but the checklist still says utility bill only.',
+        createdAt: '2027-01-15',
+      },
+      {
+        author: 'Onboarding specialist (2 yrs)',
+        text: 'Sanctions screening times out on complex company structures; I re-run it and hope it passes before the SLA clock runs out.',
+        createdAt: '2027-01-16',
+      },
+    ],
+    attachmentFileNames: ['kyc-onboarding-notes.md', 'edd-checklist.md'],
+  },
+  {
+    id: '4005',
+    workItemType: 'User Story',
+    title: 'Escalate enhanced due diligence cases to compliance',
+    state: 'Active',
+    parentId: '4003',
+    descriptionText:
+      'High-risk customers or unclear ownership structures are escalated to the compliance team with a written rationale and the evidence gathered so far.',
+    acceptanceCriteriaText:
+      'Given a high-risk case, when it is escalated, then compliance receives the rationale, evidence and risk rating, and the decision is recorded.',
+    comments: [],
+    attachmentFileNames: ['edd-checklist.md'],
+  },
+  {
+    id: '4006',
+    workItemType: 'User Story',
+    title: 'Track periodic KYC refresh for existing customers',
+    state: 'New',
+    parentId: '4003',
+    descriptionText:
+      'Existing customers are re-screened on a periodic schedule based on risk tier; overdue refreshes appear on the analyst work queue.',
+    acceptanceCriteriaText:
+      'Given a customer risk tier, when the refresh date passes, then the customer appears on the queue and the refresh outcome is recorded.',
+    comments: [],
+    attachmentFileNames: ['kyc-onboarding-notes.md'],
+  },
 ]
 
 const bufferCache = new Map<string, Promise<Buffer>>()
@@ -225,6 +439,63 @@ function demoAttachmentBuffer(fileName: string): Promise<Buffer> {
     if (fileName === 'user-access-matrix.csv') {
       return textBuffer(
         'Role,Device,Licences\nWarehouse,Tablet first,Core\nHQ staff,Standard laptop,Core + department apps\nEngineer,High-spec laptop,Core + engineering suite\n',
+      )
+    }
+    if (fileName === 'goods-receiving-notes.md') {
+      return textBuffer(
+        [
+          '# Goods receiving notes (synthetic)',
+          '',
+          '- Inbound trucks arrive 07:00-15:00; late loads are booked next morning.',
+          '- Delivery note is checked against the PO; pallets inspected for damage.',
+          '- Exceptions go to bay 4 with a red tag and supplier claim.',
+          '- Friday cycle counts compare physical bins with WMS balances.',
+        ].join('\n'),
+      )
+    }
+    if (fileName === 'dock-exception-log.csv') {
+      return textBuffer(
+        'Date,Type,Supplier,Action,Owner\n2027-01-05,Short delivery,Northwind,Partial accept + claim,Dock supervisor\n2027-01-07,Damaged pallet,Acme Freight,Quarantine bay 4,Dock clerk\n',
+      )
+    }
+    if (fileName === 'triage-intake-notes.md') {
+      return textBuffer(
+        [
+          '# Patient intake notes (synthetic)',
+          '',
+          '- Walk-ins are registered at the front desk before triage.',
+          '- Triage colour follows the clinic protocol, assessed by the triage nurse.',
+          '- Insurance eligibility timeouts are registered as self-pay then corrected.',
+          '- Deteriorating patients are escalated to the triage nurse immediately.',
+        ].join('\n'),
+      )
+    }
+    if (fileName === 'patient-flow.csv') {
+      return textBuffer(
+        'Step,Owner,Target,Common delay\nRegistration,Front desk,5 min,Insurance eligibility timeout\nTriage,Triage nurse,10 min,Desk assigns colour without nurse\nQueue review,Nurse lead,15 min,Handover gaps at shift change\n',
+      )
+    }
+    if (fileName === 'kyc-onboarding-notes.md') {
+      return textBuffer(
+        [
+          '# KYC onboarding notes (synthetic)',
+          '',
+          '- Identity and address documents are checked against the approved list.',
+          '- Sanctions screening runs for every customer; complex ownership is re-run.',
+          '- Utility bills are slow; bank statements are accepted in most regions.',
+          '- Enhanced due diligence goes to compliance with rationale and evidence.',
+        ].join('\n'),
+      )
+    }
+    if (fileName === 'edd-checklist.md') {
+      return textBuffer(
+        [
+          '# Enhanced due diligence checklist (synthetic)',
+          '',
+          '- Record ownership structure and ultimate beneficial owners.',
+          '- Attach source of funds evidence and screening results.',
+          '- Compliance decides within three business days; record the decision.',
+        ].join('\n'),
       )
     }
     return textBuffer('Synthetic demo attachment: ' + fileName)
