@@ -1,4 +1,6 @@
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import KeyIcon from '@mui/icons-material/Key'
 import Person2OutlinedIcon from '@mui/icons-material/Person2Outlined'
@@ -318,94 +320,207 @@ export function AppHeader() {
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{
-          paper: { sx: { minWidth: 300, maxWidth: 340, mt: 1, borderRadius: '10px' } },
+          paper: {
+            sx: {
+              minWidth: 350,
+              maxWidth: 372,
+              mt: 1.25,
+              borderRadius: '4px',
+              border: '1px solid ' + colors.ink,
+              boxShadow: '0 18px 44px rgba(20, 18, 14, 0.28)',
+              overflow: 'hidden',
+            },
+          },
         }}
       >
-        <Box sx={{ px: 2, py: 1.75 }}>
+        <Box
+          sx={{
+            px: 2.25,
+            py: 2,
+            bgcolor: colors.surfaceSubtle,
+            borderBottom: '1px solid ' + colors.borderSoft,
+          }}
+        >
           <Stack
             direction="row"
-            sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
+            sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }}
           >
-            <MonoLabel>Profile</MonoLabel>
-            <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-              <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: colors.success }} />
-              <MonoLabel sx={{ fontSize: 9.5, color: 'success.main' }}>Verified</MonoLabel>
-            </Stack>
+            <MonoLabel sx={{ fontSize: 9, letterSpacing: '0.12em' }}>Account</MonoLabel>
+            <Box
+              sx={{
+                px: 0.75,
+                py: 0.1,
+                borderRadius: '2px',
+                border: '1px solid ' + colors.spruce,
+                color: colors.spruceDark,
+                bgcolor: colors.spruceSoft,
+                fontFamily: fonts.mono,
+                fontSize: 8.5,
+                fontWeight: 600,
+                letterSpacing: '0.1em',
+                textTransform: 'uppercase',
+              }}
+            >
+              {user.role === 'fde' ? 'FDE' : 'SME'}
+            </Box>
           </Stack>
+
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mt: 1.5 }}>
             <Avatar
               sx={{
-                width: 44,
-                height: 44,
-                bgcolor: colors.spruceSoft,
-                color: colors.spruceDark,
-                fontSize: 14,
+                width: 46,
+                height: 46,
+                bgcolor: colors.spruce,
+                color: '#faf7ee',
+                fontSize: 15,
                 fontWeight: 600,
+                borderRadius: '3px',
+                flexShrink: 0,
               }}
             >
               {getInitials(user.name)}
             </Avatar>
             <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontWeight: 600, lineHeight: 1.25 }}>{user.name}</Typography>
-              <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>{user.title}</Typography>
-              <MonoLabel sx={{ fontSize: 9, mt: 0.5 }}>
-                {user.domain ?? 'Domain unset'}
-                {user.functionArea ? ' · ' + user.functionArea : ''}
-                {' · '}
-                {user.yearsExperience !== null ? user.yearsExperience + ' yrs' : 'Years unset'}
-                {user.aiToolExperience ? ' · AI / ' + user.aiToolExperience : ''}
-              </MonoLabel>
+              <Typography
+                sx={{
+                  fontFamily: fonts.display,
+                  fontSize: 17,
+                  fontWeight: 600,
+                  lineHeight: 1.2,
+                  color: colors.ink,
+                }}
+              >
+                {user.name}
+              </Typography>
+              <Typography noWrap sx={{ mt: 0.15, fontSize: 12, color: 'text.secondary' }}>
+                {user.title}
+              </Typography>
+              <Typography
+                noWrap
+                sx={{ mt: 0.25, fontFamily: fonts.mono, fontSize: 9.5, color: 'text.disabled' }}
+              >
+                {user.email}
+              </Typography>
             </Box>
           </Stack>
-          <Typography sx={{ mt: 1.75, fontSize: 12, lineHeight: 1.65, color: 'text.secondary' }}>
-            Domain, function, region, site, years and AI familiarity group answers and gate
-            questionnaire targeting. They never rank expertise.
+
+          <Box
+            sx={{
+              mt: 1.5,
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: 0.75,
+            }}
+          >
+            {[
+              {
+                label: 'Domain',
+                value: user.domain ?? 'Not set',
+              },
+              {
+                label: 'Function',
+                value: user.functionArea ?? 'Not set',
+              },
+              {
+                label: 'Region · site',
+                value: [user.region, user.site].filter(Boolean).join(' · ') || 'Not set',
+              },
+              {
+                label: 'Experience · AI',
+                value:
+                  (user.yearsExperience !== null ? user.yearsExperience + ' yrs' : 'Years —') +
+                  ' · ' +
+                  (user.aiToolExperience ? user.aiToolExperience : 'AI —'),
+              },
+            ].map((item) => (
+              <Box
+                key={item.label}
+                sx={{
+                  border: '1px solid ' + colors.borderSoft,
+                  bgcolor: colors.surface,
+                  px: 1,
+                  py: 0.6,
+                  minWidth: 0,
+                }}
+              >
+                <Typography
+                  component="span"
+                  sx={{
+                    display: 'block',
+                    fontFamily: fonts.mono,
+                    fontSize: 7.5,
+                    letterSpacing: '0.1em',
+                    textTransform: 'uppercase',
+                    color: 'text.disabled',
+                  }}
+                >
+                  {item.label}
+                </Typography>
+                <Typography
+                  noWrap
+                  title={item.value}
+                  sx={{ mt: 0.15, fontSize: 11.5, fontWeight: 600, color: colors.ink }}
+                >
+                  {item.value}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
+
+          {!user.domain || !user.functionArea || !user.region || !user.site ? (
+            <Button
+              fullWidth
+              size="small"
+              variant="outlined"
+              color="warning"
+              onClick={() => {
+                closeProfileMenu()
+                navigate('/profile')
+              }}
+              sx={{ mt: 1.25, justifyContent: 'space-between', fontSize: 11.5 }}
+            >
+              Complete your grouping profile
+              <span aria-hidden>→</span>
+            </Button>
+          ) : null}
+          <Typography sx={{ mt: 1.25, fontSize: 10.5, lineHeight: 1.5, color: 'text.secondary' }}>
+            Grouping fields only decide targeting and report segments — they never rank expertise.
           </Typography>
         </Box>
 
-        <Divider />
-
-        <Box sx={{ px: 2, pt: 1.5 }}>
-          <MonoLabel>Settings</MonoLabel>
+        <Box sx={{ px: 2.25, pt: 1.5, pb: 0.5 }}>
+          <MonoLabel sx={{ fontSize: 8.5, letterSpacing: '0.12em' }}>Workspace</MonoLabel>
         </Box>
-        <Stack
-          direction="row"
-          sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 2, py: 1.25 }}
-        >
-          <Typography sx={{ fontSize: 13.5 }}>Dark mode</Typography>
-          <Switch
-            size="small"
-            checked={mode === 'dark'}
-            onChange={toggleMode}
-            slotProps={{ input: { 'aria-label': 'Toggle dark mode' } }}
-          />
-        </Stack>
-
-        <Divider />
-
         <MenuItem
           onClick={() => {
             closeProfileMenu()
             navigate('/profile')
           }}
-          sx={{ py: 1.25 }}
+          sx={{ px: 2.25, py: 1, gap: 1.25, alignItems: 'flex-start' }}
         >
-          <Person2OutlinedIcon fontSize="small" sx={{ mr: 1.25, color: 'text.secondary' }} />
-          My profile
+          <Person2OutlinedIcon sx={{ fontSize: 18, color: colors.slate, mt: 0.2 }} />
+          <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.3 }}>
+              My profile
+            </Typography>
+            <Typography sx={{ fontSize: 11, color: 'text.secondary', lineHeight: 1.4 }}>
+              Grouping fields and role details
+            </Typography>
+          </Box>
           {!user.domain ? (
             <Box
               component="span"
               sx={{
-                ml: 1.25,
                 px: 0.75,
-                py: 0.15,
+                py: 0.1,
                 borderRadius: '2px',
                 bgcolor: colors.warningSoft,
                 color: colors.warning,
                 fontFamily: fonts.mono,
-                fontSize: 9,
+                fontSize: 8.5,
                 letterSpacing: '0.06em',
                 textTransform: 'uppercase',
+                flexShrink: 0,
               }}
             >
               Incomplete
@@ -415,16 +530,90 @@ export function AppHeader() {
         <MenuItem
           onClick={() => {
             closeProfileMenu()
+            setMcpOpen(true)
+          }}
+          sx={{ px: 2.25, py: 1, gap: 1.25, alignItems: 'flex-start' }}
+        >
+          <KeyIcon sx={{ fontSize: 18, color: colors.slate, mt: 0.2 }} />
+          <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.3 }}>
+              MCP keys
+            </Typography>
+            <Typography sx={{ fontSize: 11, color: 'text.secondary', lineHeight: 1.4 }}>
+              Endpoint and personal keys for external clients
+            </Typography>
+          </Box>
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            closeProfileMenu()
             setAboutOpen(true)
           }}
-          sx={{ py: 1.25 }}
+          sx={{ px: 2.25, py: 1, gap: 1.25, alignItems: 'flex-start' }}
         >
-          <InfoOutlinedIcon fontSize="small" sx={{ mr: 1.25, color: 'text.secondary' }} />
-          About ExpertSignal
+          <InfoOutlinedIcon sx={{ fontSize: 18, color: colors.slate, mt: 0.2 }} />
+          <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.3 }}>
+              About ExpertSignal
+            </Typography>
+            <Typography sx={{ fontSize: 11, color: 'text.secondary', lineHeight: 1.4 }}>
+              How private expert interviews work
+            </Typography>
+          </Box>
         </MenuItem>
-        <MenuItem onClick={handleLogout} sx={{ py: 1.25 }}>
-          <LogoutIcon fontSize="small" sx={{ mr: 1.25, color: 'text.secondary' }} />
-          Log out
+
+        <Divider sx={{ my: 1 }} />
+
+        <Stack
+          direction="row"
+          sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 2.25, py: 1 }}
+        >
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
+            {mode === 'dark' ? (
+              <DarkModeOutlinedIcon sx={{ fontSize: 18, color: colors.slate }} />
+            ) : (
+              <LightModeOutlinedIcon sx={{ fontSize: 18, color: colors.slate }} />
+            )}
+            <Box>
+              <Typography sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.3 }}>
+                {mode === 'dark' ? 'Dark appearance' : 'Light appearance'}
+              </Typography>
+              <Typography sx={{ fontSize: 11, color: 'text.secondary', lineHeight: 1.4 }}>
+                Toggle colour scheme
+              </Typography>
+            </Box>
+          </Stack>
+          <Switch
+            size="small"
+            checked={mode === 'dark'}
+            onChange={toggleMode}
+            slotProps={{ input: { 'aria-label': 'Toggle dark mode' } }}
+          />
+        </Stack>
+
+        <Divider sx={{ my: 1 }} />
+
+        <MenuItem
+          onClick={handleLogout}
+          sx={{
+            px: 2.25,
+            py: 1.1,
+            gap: 1.25,
+            color: colors.error,
+            '&:hover': { bgcolor: colors.errorSoft },
+          }}
+        >
+          <LogoutIcon sx={{ fontSize: 18, color: colors.error }} />
+          <Box>
+            <Typography
+              sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.3, color: colors.error }}
+            >
+              Log out
+            </Typography>
+            <Typography sx={{ fontSize: 11, color: 'text.secondary', lineHeight: 1.4 }}>
+              End this session on this device
+            </Typography>
+          </Box>
         </MenuItem>
       </Menu>
 
